@@ -9,16 +9,21 @@
 #include <utility>
 #include <vector>
 
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/memory/weak_ptr.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/thread_pool.h"
 #include "base/version_info/version_info.h"
+#include "content/public/browser/browser_context.h"
 #include "third_party/icu/source/common/unicode/locid.h"
 #include "third_party/icu/source/common/unicode/unistr.h"
 #include "venetium_symbian/shell/vs_ad_block.h"
 #include "venetium_symbian/shell/vs_browser.h"
+#include "venetium_symbian/shell/vs_disks.h"
 #include "venetium_symbian/shell/vs_look.h"
 #include "venetium_symbian/shell/vs_sheet.h"
 #include "venetium_symbian/shell/vs_store.h"
@@ -59,6 +64,7 @@ Item Check(const std::u16string& title, bool on, Action tap) {
 class SettingsPage : public GroupList {
  public:
   raw_ptr<Sheet> sheet = nullptr;
+  base::WeakPtrFactory<SettingsPage> weak{this};
   base::CallbackListSubscription updates;  // "About Venetium" tells how far one is
 };
 
@@ -233,6 +239,57 @@ void FillClearData(GroupList& list, Action done, GroupList* self) {
     }
   };
   list.Add(clear);
+}
+
+// ---- the disks: of what is downloaded, and of the cache -------------------------------------------------------------------------
+
+std::u16string DiskChosen(const std::string& setting) {
+  const std::string chosen = Store::Get().Kept(setting);
+  if (chosen.size() == 1) {
+    return DiskName(chosen[0]);
+  }
+  std::optional<VsDrive> drive = DriveFor(setting.c_str());
+  return DiskName(setting == "download-disk" && drive ? drive->letter : 'C');
+}
+
+void OpenDisks(Sheet* sheet, const std::string& setting) {
+  const bool cache = setting == "cache-disk";
+  auto used = std::make_shared<int64_t>(-1);
+  SettingsPage* page = Open(sheet, cache ? L("Disk for the cache") : L("Disk for downloads"),
+                            [setting, cache, used](SettingsPage* page, GroupList& list) {
+    const std::u16string chosen = DiskChosen(setting);
+    list.Header(std::u16string());
+    for (const VsDrive& drive : Drives()) {
+      Item item = Check(DiskName(drive.letter), DiskName(drive.letter) == chosen, [page, setting, letter = drive.letter] {
+        Store::Get().KeepNote(setting, std::string(1, letter));
+        page->Refill();
+      });
+      item.detail = L("Free: %@", SizeText(drive.free, false));
+      list.Add(item);
+    }
+    if (cache) {
+      list.Footer((*used < 0 ? std::u16string() : L("The cache has %@ now.", SizeText(*used, true)) + u" ") +
+                  L("Another disk is used when Venetium starts again; the old cache is deleted then."));
+    }
+  });
+  content::BrowserContext* context = Browser::Get().context();
+  if (cache && context) {
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+        base::BindOnce(
+            [](const base::FilePath& at) {
+              return base::ComputeDirectorySize(at.Append("Cache")) + base::ComputeDirectorySize(at.Append("Code Cache"));
+            },
+            CacheFolder(context->GetPath())),
+        base::BindOnce(
+            [](base::WeakPtr<SettingsPage> page, std::shared_ptr<int64_t> used, int64_t bytes) {
+              *used = bytes;
+              if (page) {
+                page->Refill();
+              }
+            },
+            page->weak.GetWeakPtr(), used));
+  }
 }
 
 // ---- certificate exceptions ------------------------------------------------------------------------------------------------
@@ -501,6 +558,10 @@ class SettingsList : public GroupList {
     }));
     list.Add(Opens(L("Certificate exceptions"), base::NumberToString16(store.CertExceptions().size()),
                    [this] { OpenCertExceptions(sheet_); }));
+
+    list.Header(L("Storage"));
+    list.Add(Opens(L("Disk for downloads"), DiskChosen("download-disk"), [this] { OpenDisks(sheet_, "download-disk"); }));
+    list.Add(Opens(L("Disk for the cache"), DiskChosen("cache-disk"), [this] { OpenDisks(sheet_, "cache-disk"); }));
 
     list.Header(L("Engine"));
     Switch(list, L("JavaScript JIT"), !store.HasEngineFile("jitless"),

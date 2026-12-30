@@ -12,3 +12,4 @@ for t in "${@:-libc-test kernel-test}"; do for n in $t; do
   "$VS_CLANG/ld.lld" -pie --no-dynamic-linker -z notext -z norelro -T "$VS_ROOT/libc/image.ld" $n.o "$VS_SYSROOT/lib/libc.a" "$VS_SYSROOT/lib/libclang_rt.builtins.a" -o $n.img || exit 1
   for k in linux own; do echo "== $n on $k: $(VSRUN_KERNEL=$k timeout 30 qemu-arm -cpu arm1176 "$VS_WORK/vsrun" $n.img 18099 2>&1 | tail -${LINES_:-6})"; done
 done; done
+bash "$VS_ROOT/tests/grow.sh"

@@ -33,6 +33,7 @@ class Sheet : public View, public Overlay {
 
   Overlay* AsOverlay() override { return this; }
   void GoBack() override { Pop(); }
+  bool Press(const std::u16string& words) override;
   void Layout() override;
   void Draw(Painter& painter) override;
   bool TouchDown(const gfx::Point& at) override { return true; }
@@ -84,6 +85,7 @@ class GroupList : public Table {
   // The place of the |index|th item, in the content.
   gfx::Rect FrameOf(int index) const;
   void Layout() override;
+  bool TapRow(const std::u16string& words) override;
 
  private:
   void EndGroup();
@@ -91,6 +93,7 @@ class GroupList : public Table {
   std::vector<Row> rows_;
   std::vector<Item> group_;
   std::vector<int> item_rows_;
+  std::vector<std::pair<std::u16string, Action>> named_;
   bool refilling_ = false;
 };
 

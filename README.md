@@ -35,6 +35,8 @@ interface of the iOS port: Chrome for iOS as it was on iOS 6.
 - **The graphics chip** puts the pages together (OpenGL ES 2.0).
 - **A built-in ad and tracker blocker** (EasyList and EasyPrivacy).
 - **Certificates** checked with the Chrome Root Store.
+- **Downloads** to the disk one chooses, opened by the phone's own programs; **files of
+  the phone's** for pages that ask for one.
 - **Updates from here**: a newer release is told of at each start, fetched only
   when one says so, to the disk one chooses, compared with its SHA-256, and given
   to the phone's own installer.
@@ -55,7 +57,7 @@ Tabs, history and settings are in `C:\Data\Venetium`, the log is
 ## Known problems
 
 - **No sound.** Videos are not a thing to try yet.
-- **No WebAssembly.**
+- **No WebAssembly**, and no passwords are kept (sign-ins are).
 - **Heavy pages take their time**: habr.com some 40 s, and a page has about 130 MB
   before the phone writes memory to its flash.
 - **Some pages hang** on the phone: github.com's page of Chromium's sources does.

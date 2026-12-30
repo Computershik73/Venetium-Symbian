@@ -58,6 +58,8 @@
 #include "venetium_symbian/shell/vs_app.h"
 #include "venetium_symbian/shell/vs_error_page.h"
 #include "venetium_symbian/shell/vs_identity.h"
+#include "venetium_symbian/shell/vs_disks.h"
+#include "venetium_symbian/shell/vs_downloads.h"
 #include "venetium_symbian/shell/vs_look.h"
 #include "venetium_symbian/shell/vs_site_icons.h"
 #include "venetium_symbian/shell/vs_site_settings.h"
@@ -82,6 +84,17 @@ constexpr size_t kTiles = 6;
 constexpr int kTilePixels = 220, kThumbnailPixels = 240;
 constexpr size_t kMostConnectedAhead = 3;
 constexpr base::TimeDelta kToolbarHeld = base::Milliseconds(400);
+
+// In the view in front that has such a row.
+bool TapRow(View* view, const std::u16string& words) {
+  const auto& children = view->children();
+  for (auto it = children.rbegin(); it != children.rend(); ++it) {
+    if (!(*it)->hidden() && ((*it)->TapRow(words) || TapRow(it->get(), words))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // Pages kept open at once, the one in front among them.
 size_t MaxLiveTabs() {
@@ -2101,6 +2114,72 @@ void Browser::ShowUpdate() {
   Updater::Get().GoOn();
 }
 
+void Browser::ShowDownloads() {
+  OpenDownloads();
+}
+
+void Browser::ExitIfDone() {
+  if (!Downloads::Get().Running()) {
+    Exit();
+    return;
+  }
+  Ask(L("Files are still being downloaded"), std::u16string(), {{L("Cancel"), {}}, {L("Exit"), [this] { Exit(); }, true}}, nullptr,
+      /*in_colors=*/true);
+}
+
+void Browser::WhenFree(Action action) {
+  waiting_.push_back(std::move(action));
+  // (Never at once: whoever asks may be within something of the engine's.)
+  if (!waiting_timer_.IsRunning()) {
+    waiting_timer_.Start(FROM_HERE, base::Milliseconds(1), base::BindOnce(&Browser::TryWaiting, base::Unretained(this)));
+  }
+}
+
+void Browser::TryWaiting() {
+  if (waiting_.empty()) {
+    return;
+  }
+  const bool covered =
+      std::ranges::any_of(Root::Get().window()->children(), [](const auto& view) { return view->AsOverlay() != nullptr; });
+  if (!covered && !editing_ && !Root::Get().field() && visible_ && built_) {
+    Action action = std::move(waiting_.front());
+    waiting_.erase(waiting_.begin());
+    action();
+  }
+  if (!waiting_.empty()) {
+    waiting_timer_.Start(FROM_HERE, base::Milliseconds(700), base::BindOnce(&Browser::TryWaiting, base::Unretained(this)));
+  }
+}
+
+void Browser::PageWasFile(content::WebContents* contents) {
+  const auto tab = std::ranges::find_if(
+      tabs_, [contents](const auto& one) { return one->shell && one->shell->web_contents() == contents; });
+  const content::NavigationEntry* entry = contents->GetController().GetLastCommittedEntry();
+  if (tab == tabs_.end() || (entry && !entry->IsInitialEntry())) {
+    return;
+  }
+  // (Not from within the navigation that turned out to be a file's.)
+  Later(0, [this, weak = (*tab)->weak.GetWeakPtr()] {
+    Tab* tab = weak.get();
+    if (!tab) {
+      return;
+    }
+    tab->url.clear();
+    LOG(WARNING) << "vs: a tab opened for a file: " << (tab->from_ntp || tabs_.size() < 2 ? "as before" : "it goes");
+    if (!tab->from_ntp && tabs_.size() > 1) {
+      tab->title.clear();
+      CloseTab(tab);
+      return;
+    }
+    tab->ntp = true;
+    tab->loading = false;
+    TabsChanged();
+    if (tab == selected_) {
+      ShowSelected();
+    }
+  });
+}
+
 bool Browser::IsBookmarked() const {
   return selected_ && !selected_->ntp && Store::Get().IsBookmarked(selected_->url);
 }
@@ -2418,6 +2497,7 @@ void Browser::Do(const std::string& name) {
       {"cancel", &Browser::CancelEditing},  {"share", &Browser::Share},
       {"closefind", &Browser::HideFindBar}, {"closeall", &Browser::CloseAllTabs},
       {"exit", &Browser::Exit},             {"update", &Browser::ShowUpdate},
+      {"downloads", &Browser::ShowDownloads},
   };
   for (const auto& command : kCommands) {
     if (name == command.name) {
@@ -2452,6 +2532,20 @@ void Browser::Do(const std::string& name) {
   } else if (word == "redraw") {
     // (All anew: what was moved and what was drawn are to be the same.)
     Root::Get().Invalidate(gfx::Rect(size_));
+  } else if (word == "row") {
+    // (The row of a list in front with these words.)
+    if (!TapRow(Root::Get().window(), base::UTF8ToUTF16(rest))) {
+      LOG(WARNING) << "vs: no row " << rest;
+    }
+  } else if (word == "command" || word == "cancelsheet" || word == "sheetdone") {
+    Overlay* front = nullptr;
+    for (const auto& view : Root::Get().window()->children()) {
+      front = view->AsOverlay() ? view->AsOverlay() : front;
+    }
+    const std::u16string words = word == "command" ? base::UTF8ToUTF16(rest) : word == "sheetdone" ? L("Done") : L("Cancel");
+    if (!front || !front->Press(words)) {
+      LOG(WARNING) << "vs: nothing to press: " << words;
+    }
   } else if (word == "answer") {
     int index = 0;
     base::StringToInt(rest, &index);

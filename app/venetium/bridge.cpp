@@ -80,8 +80,10 @@ long CVsBridge::Drives(VsDrive* aTo, TInt aMost)
             if (!(drive.iDriveAtt & KDriveAttLocal)) continue;
             VsDrive& to = aTo[count++];
             to.letter = 'A' + i;
-            strcpy(to.folder, "/x/Venetium");
-            to.folder[1] = 'a' + i;
+            // (Of C: the phone's file manager shows C:\Data only.)
+            strcpy(to.folder, i == EDriveC ? "/x/Data/Venetium" : "/x/Venetium");
+            strcpy(to.downloads, i == EDriveC ? "/x/Data/Downloads" : "/x/Downloads");
+            to.folder[1] = to.downloads[1] = 'a' + i;
             to.size = volume.iSize;
             to.free = volume.iFree;
             vsk_logf("drive %c: %d MB of %d free, type %d, attributes %x %x\n", to.letter, (TInt)(volume.iFree >> 20), (TInt)(volume.iSize >> 20), drive.iType, drive.iDriveAtt, drive.iMediaAtt);
@@ -90,10 +92,10 @@ long CVsBridge::Drives(VsDrive* aTo, TInt aMost)
     return count;
     }
 
-// "/e/Venetium/x.sis": whatever opens packages on this phone does, as if one had
-// tapped it in the file manager. It asks the user, and closes this program if it
-// is still there when it comes to its files.
-long CVsBridge::Install(const char* aPath, TInt aLength)
+// "/e/Downloads/x.jpg": whatever opens such files on this phone does, as if one had
+// tapped it in the file manager. (The installer asks the user, and closes this
+// program if it is still there when it comes to its files.)
+long CVsBridge::OpenFile(const char* aPath, TInt aLength)
     {
     TFileName name;
     if (aLength < 4 || aPath[0] != '/' || aPath[2] != '/') return VsErrno(KErrBadName);
@@ -108,7 +110,7 @@ long CVsBridge::Install(const char* aPath, TInt aLength)
     TInt r = apps.Connect();
     TThreadId thread;
     if (r == KErrNone) { r = apps.StartDocument(name, thread); apps.Close(); }
-    vsk_logf("installer: %d\n", r);
+    vsk_logf("opened by the phone: %d\n", r);
     return VsErrno(r);
     }
 
@@ -141,7 +143,7 @@ long CVsBridge::Call(long n, long a, long b, long c, long d, long e, long f)
         case VS_APP_copy: self->Tell(ENewsCopy, 0, (const char*)a, Min((TInt)b, 200000), 0, 0); return 0;
         case VS_APP_page_gone: self->iLock.Wait(); self->iPageGone = ETrue; self->Wake(); self->iLock.Signal(); return 0;
         case VS_APP_drives: return Drives((VsDrive*)a, b);
-        case VS_APP_install: return Install((const char*)a, b);
+        case VS_APP_open: return OpenFile((const char*)a, b);
         case VS_APP_exit: self->Tell(ENewsExit, 0, "", 0, 0, 0); return 0;
         case VS_APP_tell:
             if (a == VS_TELL_LOADING || a == VS_TELL_ERROR)

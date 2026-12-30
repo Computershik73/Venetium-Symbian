@@ -530,27 +530,39 @@ int vsk_port_pread(intptr_t h, void* to, size_t size, vsk_i64 at)
     }
 
 // Symbian leaves in a file that grows whatever the disk held there; Linux'
-// programs count on zeros.
-static TInt Grow(RFile& aFile, TInt aFrom, TInt aTo)
+// programs count on zeros. One thread at a time makes files longer: another that saw
+// the length from before wrote its zeros over what was just written (Blink's
+// pictures, put away into one file by several threads: gray stripes, 2026-12-30).
+static RFastLock gGrowLock;   // (VsPortStart)
+static TInt Grow(RFile& aFile, TInt aTo)   // with gGrowLock
     {
     static const TUint8 KZeros[4096] = {0};
-    TInt r = KErrNone;
-    while (aFrom < aTo && r == KErrNone)
+    TInt from = 0;
+    TInt r = aFile.Size(from);
+    while (from < aTo && r == KErrNone)
         {
-        TInt n = Min(aTo - aFrom, (TInt)sizeof KZeros - aFrom % (TInt)sizeof KZeros);
-        r = aFile.Write(aFrom, TPtrC8(KZeros, n), n);
-        aFrom += n;
+        TInt n = Min(aTo - from, (TInt)sizeof KZeros - from % (TInt)sizeof KZeros);
+        r = aFile.Write(from, TPtrC8(KZeros, n), n);
+        from += n;
         }
     return r;
     }
 
 int vsk_port_pwrite(intptr_t h, const void* from, size_t size, vsk_i64 at)
     {
+    if (at + (vsk_i64)size > KMaxTInt) return -L_EFBIG;
     RFile& file = ((TVsFile*)h)->iFile;
+    TPtrC8 data((const TUint8*)from, size);
     TInt end = 0;
     TInt r = file.Size(end);
-    if (r == KErrNone && at > end) r = Grow(file, end, (TInt)at);
-    if (r == KErrNone) r = file.Write((TInt)at, TPtrC8((const TUint8*)from, size), size);
+    if (r == KErrNone && at + (TInt)size <= end) r = file.Write((TInt)at, data, size);
+    else if (r == KErrNone)
+        {
+        gGrowLock.Wait();
+        r = Grow(file, (TInt)at);
+        if (r == KErrNone) r = file.Write((TInt)at, data, size);
+        gGrowLock.Signal();
+        }
     return r == KErrNone ? (int)size : VsErrno(r);
     }
 
@@ -588,8 +600,10 @@ int vsk_port_truncate(intptr_t h, vsk_i64 size)
     if (size > KMaxTInt) return -L_EINVAL;
     RFile& file = ((TVsFile*)h)->iFile;
     TInt now = 0;
+    gGrowLock.Wait();
     TInt r = file.Size(now);
-    if (r == KErrNone) r = size > now ? Grow(file, now, (TInt)size) : file.SetSize((TInt)size);
+    if (r == KErrNone) r = size > now ? Grow(file, (TInt)size) : file.SetSize((TInt)size);
+    gGrowLock.Signal();
     return VsErrno(r);
     }
 
@@ -610,6 +624,8 @@ int vsk_port_rename(const char* from, const char* to)
     if (!names) return -L_ENOMEM;
     TInt r = Name(from, names[0]);
     if (r == KErrNone) r = Name(to, names[1]);
+    // (From disk to disk: whoever wants that copies.)
+    if (r == KErrNone && User::Fold(names[0][0]) != User::Fold(names[1][0])) { delete[] names; return -L_EXDEV; }
     if (r == KErrNone)
         {
         TEntry entry;
@@ -667,6 +683,8 @@ TInt VsPortStart(const TDesC& aHome)
     {
     gHome = aHome;
     TInt r = gVsFs.Connect(32);
+    if (r != KErrNone) return r;
+    r = gGrowLock.CreateLocal();
     if (r != KErrNone) return r;
     gVsFs.ShareAuto();
     gVsFs.MkDirAll(gHome);

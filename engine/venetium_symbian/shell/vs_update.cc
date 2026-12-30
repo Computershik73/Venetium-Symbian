@@ -34,67 +34,25 @@
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
-#include "third_party/icu/source/i18n/unicode/numfmt.h"
 #include "url/gurl.h"
 #include "venetium_symbian/shell/vs_browser.h"
+#include "venetium_symbian/shell/vs_disks.h"
 #include "venetium_symbian/shell/vs_store.h"
 #include "venetium_symbian/shell/vs_strings.h"
 #include "venetium_symbian/shell/vs_ui.h"
-
-extern "C" long vs_syscall(long n, long a, long b, long c, long d, long e, long f);
 
 namespace venetium {
 
 namespace {
 
 constexpr char kLatest[] = "https://api.github.com/repos/Computershik73/Venetium-Symbian/releases/latest";
-constexpr int64_t kMB = 1024 * 1024;
-// What the phone's installer wants besides, and what is to be left of any disk.
-constexpr int64_t kSpareToInstall = 8 * kMB, kSpare = 2 * kMB;
+// What the phone's installer wants besides.
+constexpr int64_t kSpareToInstall = 8 * kMB;
 constexpr int64_t kLargest = 400 * kMB;
 constexpr int kTries = 6;
 
 std::u16string Wide(const std::string& text) {
   return base::UTF8ToUTF16(text);
-}
-
-// As the phone's file manager counts: a megabyte has 1024 KB. |up|: what is needed
-// is never told as less than it is, what is free never as more.
-std::u16string SizeText(int64_t bytes, bool up) {
-  bytes = std::max<int64_t>(bytes, 0);
-  if (bytes < 1024 * kMB) {
-    return L("%@ MB", base::NumberToString16((bytes + (up ? kMB - 1 : 0)) / kMB));
-  }
-  icu::UnicodeString text;
-  UErrorCode error = U_ZERO_ERROR;
-  std::unique_ptr<icu::NumberFormat> format(
-      icu::NumberFormat::createInstance(icu::Locale(CurrentLanguage().c_str()), error));
-  const double gigabytes = static_cast<double>(bytes / (100 * kMB)) * 100 / 1024;
-  if (U_FAILURE(error) || !format) {
-    return L("%@ GB", base::NumberToString16(static_cast<int>(gigabytes)));
-  }
-  format->setMaximumFractionDigits(1);
-  format->format(gigabytes, text);
-  return L("%@ GB", std::u16string(text.getBuffer(), static_cast<size_t>(text.length())));
-}
-
-std::vector<VsDrive> Drives() {
-  std::array<VsDrive, 8> drives = {};
-  const long count = vs_syscall(VS_APP_drives, reinterpret_cast<long>(drives.data()), drives.size(), 0, 0, 0, 0);
-  return std::vector<VsDrive>(drives.begin(), drives.begin() + std::clamp<long>(count, 0, drives.size()));
-}
-
-std::optional<VsDrive> DriveOf(char letter) {
-  for (const VsDrive& drive : Drives()) {
-    if (drive.letter == letter) {
-      return drive;
-    }
-  }
-  return std::nullopt;
-}
-
-std::u16string DiskName(char letter) {
-  return base::ASCIIToUTF16(std::string(1, letter)) + u":";
 }
 
 void AskUser(const std::u16string& title, const std::u16string& text, std::vector<Answer> answers) {
@@ -219,7 +177,7 @@ void Updater::Start() {
   if (release_) {
     // (Once what was open is there again.)
     again_.Start(FROM_HERE, base::Milliseconds(2500), base::BindOnce(
-        [](Updater* self) { self->WhenFree([self] { self->Offer(); }); }, base::Unretained(this)));
+        [](Updater* self) { self->OfferSoon(); }, base::Unretained(this)));
   }
   CheckLater();
 }
@@ -286,11 +244,6 @@ base::FilePath Updater::Path(bool whole) const {
   return base::FilePath(folder_).Append(base::StrCat({"Venetium_", release_->version, whole ? ".sis" : ".part"}));
 }
 
-// As the phone's file manager has it.
-std::u16string Updater::ShownPath() const {
-  return DiskName(disk_) + u"\\Venetium\\" + Wide(Path(true).BaseName().value());
-}
-
 std::u16string Updater::Line() const {
   if (state_ == State::kChecking) {
     return L("Looking for updates…");
@@ -330,25 +283,6 @@ void Updater::GoOn() {
         Offer();
       }
   }
-}
-
-void Updater::WhenFree(std::function<void()> action) {
-  when_free_ = std::move(action);
-  TryNow();
-}
-
-void Updater::TryNow() {
-  if (!when_free_) {
-    return;
-  }
-  Browser& browser = Browser::Get();
-  const bool covered = std::ranges::any_of(Root::Get().window()->children(),
-                                           [](const auto& view) { return view->AsOverlay() != nullptr; });
-  if (covered || browser.editing() || Root::Get().field() || !browser.visible()) {
-    free_timer_.Start(FROM_HERE, base::Seconds(2), base::BindOnce(&Updater::TryNow, base::Unretained(this)));
-    return;
-  }
-  std::exchange(when_free_, nullptr)();
 }
 
 // ---- looking ---------------------------------------------------------------------------------------------------------
@@ -472,11 +406,20 @@ void Updater::Checked(bool asked, std::optional<std::string> json) {
     GoOn();
   } else if (!known) {
     again_.Stop();
-    WhenFree([this] { Offer(); });
+    OfferSoon();
   }
 }
 
 // ---- the questions --------------------------------------------------------------------------------------------------------
+
+void Updater::OfferSoon() {
+  if (!std::exchange(offer_waits_, true)) {
+    Browser::Get().WhenFree([this] {
+      offer_waits_ = false;
+      Offer();
+    });
+  }
+}
 
 void Updater::Offer() {
   if (!release_ || state_ != State::kIdle) {
@@ -779,7 +722,7 @@ void Updater::Interrupted(const std::string& why, bool final) {
 }
 
 void Updater::Failed(const std::u16string& title) {
-  WhenFree([this, title] {
+  Browser::Get().WhenFree([this, title] {
     AskUser(title, had_ > 0 ? L("What was downloaded is kept, and the download will go on from there.") : std::u16string(),
         {{L("Later"), {}}, {L("Try again"), [this] {
                               if (release_ && disk_) {
@@ -808,11 +751,11 @@ void Updater::Compared(int result) {
   compared_ = result == Package::kRight;
   Changed();
   if (compared_) {
-    WhenFree([this] { OfferInstall(); });
+    Browser::Get().WhenFree([this] { OfferInstall(); });
     return;
   }
   had_ = 0;
-  WhenFree([this] {
+  Browser::Get().WhenFree([this] {
     AskUser(L("The downloaded package is damaged"), L("It was deleted. Download it again?"),
         {{L("Later"), {}}, {L("Try again"), [this] {
                               if (release_ && disk_) {
@@ -841,11 +784,11 @@ void Updater::Install() {
     AskForRoom('C', needed, [this] { Install(); }, std::u16string(), {});
     return;
   }
-  const std::string path = Path(true).value();
-  const long error = vs_syscall(VS_APP_install, reinterpret_cast<long>(path.data()), static_cast<long>(path.size()), 0, 0, 0, 0);
-  LOG(WARNING) << "vs: update: the installer has " << path << ": " << error;
+  const base::FilePath path = Path(true);
+  const long error = OpenWithPhone(path);
+  LOG(WARNING) << "vs: update: the installer has " << path.value() << ": " << error;
   if (error) {
-    AskUser(L("Couldn’t open the installer"), L("Open this file in the phone’s file manager: %@", ShownPath()), {{L("Close"), {}}});
+    AskUser(L("Couldn’t open the installer"), L("Open this file in the phone’s file manager: %@", ShownPath(path)), {{L("Close"), {}}});
     return;
   }
   Browser::Get().Exit();

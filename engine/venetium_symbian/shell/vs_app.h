@@ -56,12 +56,14 @@ extern "C" {
 
 /* (VsDrive*, how many there is room for) -> how many: the disks one can write to. */
 #define VS_APP_drives (VS_SYS_APP + 13)
-/* (path, length) -> 0, or an error: the phone's own installer opens this package. */
-#define VS_APP_install (VS_SYS_APP + 14)
+/* (path, length) -> 0, or an error: the phone's own program for such files opens it,
+ * the installer a package. */
+#define VS_APP_open (VS_SYS_APP + 14)
 
 typedef struct VsDrive {
   char letter;       /* 'C' */
-  char folder[247];  /* for Venetium's packages, as the engine names files */
+  char folder[123];  /* for Venetium's own files, as the engine names them, */
+  char downloads[124]; /* and for the user's */
   long long size, free; /* bytes */
 } VsDrive;
 

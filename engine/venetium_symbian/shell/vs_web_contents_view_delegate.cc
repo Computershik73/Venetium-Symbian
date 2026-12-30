@@ -12,6 +12,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/context_menu_params.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_view_delegate.h"
 #include "content/public/common/referrer.h"
@@ -20,6 +21,7 @@
 #include "ui/touch_selection/touch_editing_controller.h"
 #include "ui/touch_selection/touch_selection_menu_runner.h"
 #include "venetium_symbian/shell/vs_browser.h"
+#include "venetium_symbian/shell/vs_downloads.h"
 #include "venetium_symbian/shell/vs_strings.h"
 
 namespace content {
@@ -48,6 +50,19 @@ class ViewDelegate : public WebContentsViewDelegate {
       commands.emplace_back(L("Copy link"), [link] {
         venetium::CopyText(link.spec());
         Browser::Get().ShowNotice(L("Link copied"));
+      });
+    }
+    if (link.SchemeIsHTTPOrHTTPS()) {
+      commands.emplace_back(L("Download link"), [link, weak = web_contents_->GetWeakPtr()] {
+        venetium::Downloads::Get().Fetch(weak.get(), link);
+      });
+    }
+    if (params.has_image_contents && params.src_url.is_valid()) {
+      if (title.empty()) {
+        title = base::UTF8ToUTF16(params.src_url.possibly_invalid_spec().substr(0, 200));
+      }
+      commands.emplace_back(L("Save picture"), [picture = params.src_url, id = render_frame_host.GetGlobalId()] {
+        venetium::Downloads::Get().SavePicture(RenderFrameHost::FromID(id), picture);
       });
     }
     if (!params.selection_text.empty()) {

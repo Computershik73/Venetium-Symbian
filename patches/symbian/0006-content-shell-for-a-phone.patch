@@ -774,3 +774,115 @@ index e3c3550d..22b118ee 100644
            "//venetium_symbian/shell/vs_web_contents_view_delegate.cc",
          ]
        } else {
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index 22b118ee..6e91a0ae 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -499,6 +499,9 @@ static_library("content_shell_lib") {
+       "//components/subresource_filter/core/mojom",
+       "//components/url_pattern_index/proto:url_pattern_index",
+ 
++      # Files from the web (vs_downloads.h).
++      "//components/download/public/common:public",
++
+       # The interface (vs_ui.h) and its sites' icons.
+       "//cc/paint",
+       "//skia",
+@@ -631,8 +634,13 @@ static_library("content_shell_lib") {
+           "//venetium_symbian/shell/vs_app.h",
+           "//venetium_symbian/shell/vs_browser.cc",
+           "//venetium_symbian/shell/vs_browser.h",
++          "//venetium_symbian/shell/vs_disks.cc",
++          "//venetium_symbian/shell/vs_disks.h",
++          "//venetium_symbian/shell/vs_downloads.cc",
++          "//venetium_symbian/shell/vs_downloads.h",
+           "//venetium_symbian/shell/vs_error_page.cc",
+           "//venetium_symbian/shell/vs_error_page.h",
++          "//venetium_symbian/shell/vs_file_picker.cc",
+           "//venetium_symbian/shell/vs_identity.cc",
+           "//venetium_symbian/shell/vs_identity.h",
+           "//venetium_symbian/shell/vs_l10n.inc",
+diff --git a/content/shell/browser/shell_browser_context.cc b/content/shell/browser/shell_browser_context.cc
+index af3b33f0..c104378f 100644
+--- a/content/shell/browser/shell_browser_context.cc
++++ b/content/shell/browser/shell_browser_context.cc
+@@ -7,6 +7,7 @@
+ #if defined(VENETIUM_IOS_UI)
+ #include "venetium_ios/shell/vi_identity.h"
+ #elif defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_downloads.h"
+ #include "venetium_symbian/shell/vs_identity.h"
+ #endif
+ 
+@@ -103,6 +104,10 @@ bool ShellBrowserContext::IsOffTheRecord() {
+ }
+ 
+ DownloadManagerDelegate* ShellBrowserContext::GetDownloadManagerDelegate()  {
++#if defined(VENETIUM_SYMBIAN)
++  // Its own: they ask, and are in a list (vs_downloads.h).
++  return venetium::DownloadDelegate();
++#endif
+   if (!download_manager_delegate_.get()) {
+     download_manager_delegate_ =
+         std::make_unique<ShellDownloadManagerDelegate>();
+diff --git a/content/shell/browser/shell_content_browser_client.cc b/content/shell/browser/shell_content_browser_client.cc
+index e874f8e4..03754458 100644
+--- a/content/shell/browser/shell_content_browser_client.cc
++++ b/content/shell/browser/shell_content_browser_client.cc
+@@ -13,6 +13,7 @@
+ #include "venetium_ios/shell/vi_typed_address.h"
+ #endif
+ #if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_disks.h"
+ #include "net/http/http_util.h"
+ #include "ui/base/pointer/pointer_device.h"
+ #include "venetium_symbian/shell/vs_ad_block.h"
+@@ -565,6 +566,11 @@ ShellContentBrowserClient::GetGeneratedCodeCacheSettings(
+   // If we pass 0 for size, disk_cache will pick a default size using the
+   // heuristics based on available disk size. These are implemented in
+   // disk_cache::PreferredCacheSize in net/disk_cache/cache_util.cc.
++#if defined(VENETIUM_SYMBIAN)
++  // (On the disk chosen for it, and not a fifth of what is free there.)
++  return GeneratedCodeCacheSettings(true, 16 * 1024 * 1024,
++                                    venetium::CacheFolder(context->GetPath()));
++#endif
+   return GeneratedCodeCacheSettings(true, 0, context->GetPath());
+ }
+ 
+@@ -995,6 +1001,10 @@ void ShellContentBrowserClient::ConfigureNetworkContextParamsForShell(
+         base::FilePath(FILE_PATH_LITERAL("TransportSecurity"));
+     context_params->file_paths->http_cache_directory =
+         context->GetPath().Append(FILE_PATH_LITERAL("Cache"));
++#if defined(VENETIUM_SYMBIAN)
++    context_params->file_paths->http_cache_directory =
++        venetium::CacheFolder(context->GetPath()).Append("Cache");
++#endif
+     // (A 16 GB iPad's or iPhone's: what Chrome for Android takes too.)
+     context_params->http_cache_max_size = 80 * 1024 * 1024;
+ #if !BUILDFLAG(IS_IOS)
+diff --git a/content/shell/browser/shell_platform_delegate.cc b/content/shell/browser/shell_platform_delegate.cc
+index 776af076..a4c7622d 100644
+--- a/content/shell/browser/shell_platform_delegate.cc
++++ b/content/shell/browser/shell_platform_delegate.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "content/shell/browser/shell_platform_delegate.h"
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_downloads.h"
++#endif
++
+ #include "content/public/browser/file_select_listener.h"
+ #include "content/public/browser/javascript_dialog_manager.h"
+ #include "content/public/browser/web_contents.h"
+@@ -59,6 +63,10 @@ void ShellPlatformDelegate::RunFileChooser(
+     RenderFrameHost* render_frame_host,
+     scoped_refptr<FileSelectListener> listener,
+     const blink::mojom::FileChooserParams& params) {
++#if defined(VENETIUM_SYMBIAN)
++  venetium::PickFiles(std::move(listener), params);
++  return;
++#endif
+   listener->FileSelectionCanceled();
+ }
+ 

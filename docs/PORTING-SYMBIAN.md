@@ -140,6 +140,27 @@ menu; "About Venetium" has a line to look for one at once. Nothing is fetched un
   it under qemu, with a server that breaks off, knows no parts or has a damaged package.
   `--vs-update-url=...` in `flags` looks for a release elsewhere.
 
+## Files, and what is on which disk
+
+- **From the web** (`vs_downloads.cc`): Chromium's own downloads, with a delegate that asks
+  first. They go to `X:\Downloads` (`C:\Data\Downloads`: of C: the phone's file manager
+  shows `C:\Data` only), as `.part` until they are whole. What broke off goes on by itself.
+  `VS_APP_open` has the phone's own program open a file, its installer a package.
+- **To the web** (`vs_file_picker.cc`): the phone's folders as lists; what the page did not
+  ask for (`accept`) is paler, but can be chosen.
+- **The caches** (`CacheFolder()` in `vs_disks.cc`): on C:, or on the disk chosen in the
+  settings, `X:\Venetium\Cache`. The next start moves there and deletes the old one. If
+  that disk is away (a PC has it, by the cable), that run has its cache on C:.
+- **What pages keep** (IndexedDB, Cache Storage) stays on C: and has 60 MB at most, 20 for
+  one site: Chromium's four fifths of a disk would be all of a phone's C:.
+- `tests/files.sh` tries all of it under qemu.
+
+A file that grows is a trap here: Symbian fills it with whatever the disk held, so
+`vsk_port_pwrite` writes zeros up to the place that is asked for. Two threads did that at
+once in the file Blink puts its pictures' data away to (`DiskDataAllocator`), and one wrote
+its zeros over the other's picture: its top was right, gray stripes below. Files grow under
+one lock now; `tests/grow.sh` tries that code with threads, on a PC.
+
 ## Without a phone
 
 ```bash

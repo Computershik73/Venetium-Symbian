@@ -2476,3 +2476,23 @@ index de69df11..180b795b 100644
          last_draw_render_frame_metadata_->top_controls_height !=
              metadata.top_controls_height ||
          last_draw_render_frame_metadata_->top_controls_shown_ratio !=
+diff --git a/content/browser/storage_partition_impl.cc b/content/browser/storage_partition_impl.cc
+index 2a49d3a2..34797cd5 100644
+--- a/content/browser/storage_partition_impl.cc
++++ b/content/browser/storage_partition_impl.cc
+@@ -3568,6 +3568,15 @@ void StoragePartitionImpl::GetQuotaSettings(
+     return;
+   }
+ 
++#if defined(VENETIUM_SYMBIAN)
++  // What pages keep is on a phone's own disk C:, of 130 to 500 MB in all: four
++  // fifths of a disk, as elsewhere, is all of it, and no room to install anything.
++  std::move(callback).Run(storage::QuotaSettings(
++      /*pool_size=*/60 * 1024 * 1024, /*per_storage_key_quota=*/20 * 1024 * 1024,
++      /*should_remain_available=*/40 * 1024 * 1024,
++      /*must_remain_available=*/10 * 1024 * 1024));
++  return;
++#endif
+   storage::GetNominalDynamicSettings(
+       GetPath(), browser_context_->IsOffTheRecord(),
+       storage::GetDefaultDeviceInfoHelper(), std::move(callback));

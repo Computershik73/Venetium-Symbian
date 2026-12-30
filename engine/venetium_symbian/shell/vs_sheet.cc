@@ -31,6 +31,7 @@ class Sheet::BarWord : public Button {
     }
     SetHidden(word.empty());
   }
+  const std::u16string& word() const { return word_; }
   int Wanted() const { return std::min(P(120), TextWidth(word_, {13, true}) + P(back_ ? 26 : 20)); }
   void Draw(Painter& painter) override {
     const float s = PointScale(), r = 4.5f * s, h = height(), w = width();
@@ -167,6 +168,17 @@ void Sheet::ShowBar() {
   Redraw(gfx::Rect(width(), P(kBar)));
 }
 
+bool Sheet::Press(const std::u16string& words) {
+  for (BarWord* button : {left_.get(), right_.get()}) {
+    if (!button->hidden() && button->enabled() && button->word() == words && button->on_tap) {
+      Action action = button->on_tap;
+      action();
+      return true;
+    }
+  }
+  return false;
+}
+
 void Sheet::Layout() {
   const int bar = P(kBar);
   if (!pages_.empty()) {
@@ -266,6 +278,7 @@ void GroupList::Refill() {
   rows_.clear();
   group_.clear();
   item_rows_.clear();
+  named_.clear();
   fill_(*this);
   EndGroup();
   Row end;
@@ -309,7 +322,19 @@ void GroupList::Header(const std::u16string& title) {
   rows_.push_back(std::move(row));
 }
 
+bool GroupList::TapRow(const std::u16string& words) {
+  for (const auto& [title, tap] : named_) {
+    if (title == words && tap) {
+      Action action = tap;  // (which may fill the list anew)
+      action();
+      return true;
+    }
+  }
+  return false;
+}
+
 void GroupList::Add(const Item& item) {
+  named_.emplace_back(item.title, item.tap);
   group_.push_back(item);
 }
 

@@ -37,7 +37,7 @@ quit
 END
 fi
 VENETIUM_HOME="$D/home" VSRUN_KERNEL="$K" VSRUN_SCRIPT="$D/script" timeout "${VS_TIME:-280}" \
-  qemu-arm -cpu arm1176 "$VS_WORK/vsrun" "${VS_ENGINE:-$VS_OUT/venetium_engine}" ${VS_FLAGS:-} > "$D/log" 2>&1
+  qemu-arm -cpu arm1176 "$VS_WORK/vsrun" "${VS_ENGINE:-$VS_OUT/venetium_engine}" --vs-update-url=http://127.0.0.1:1/none ${VS_FLAGS:-} > "$D/log" 2>&1
 echo "$K: ended with $?"
 for f in "$D"/*.ppm; do [ -e "$f" ] && pnmtopng "$f" > "${f%.ppm}.png" 2>/dev/null && rm "$f"; done
 grep -aE "PAGE |^\[ *[0-9]+\]|FATAL|Check failed|FAULT|vsrun:" "$D/log" | cut -c1-200 | tail -${LINES_:-60}

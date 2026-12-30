@@ -117,7 +117,8 @@ static bool g_no_installer;
 static void SetDrive(const char* words) {
   VsDrive drive = {};
   int megabytes = 0;
-  if (sscanf(words, "%c %d %246s", &drive.letter, &megabytes, drive.folder) != 3) return;
+  if (sscanf(words, "%c %d %110s", &drive.letter, &megabytes, drive.folder) != 3) return;
+  snprintf(drive.downloads, sizeof drive.downloads, "%s/Downloads", drive.folder);
   drive.free = (long long)megabytes << 20;
   drive.size = drive.free * 2;
   Lock();
@@ -177,6 +178,8 @@ extern "C" void vsrun_app_start(void) {
   g_tell = getenv("VSRUN_FRAMES") != NULL;
   int fd = open(path, O_RDONLY);
   if (fd < 0 || read(fd, g_script, sizeof g_script - 1) < 0) { fprintf(stderr, "vsrun: no script\n"); exit(127); }
+  // (The engine asks for the disks before the script begins.)
+  for (const char* line = g_script; line && !strncmp(line, "drive ", 6); line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) SetDrive(line + 6);
   char* stack = (char*)mmap(NULL, 262144, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   vsrun_clone(CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD | CLONE_SYSVSEM, (long)stack + 262144, 0, 0, (long)Script, 0);
 }
@@ -237,7 +240,7 @@ extern "C" long vsrun_app_call(long n, long a, long b, long c, long d, long e, l
       Unlock();
       return count;
     }
-    case VS_APP_install: SAY("install: %.*s\n", (int)b, (const char*)a); return g_no_installer ? -L_ENOENT : 0;
+    case VS_APP_open: SAY("open: %.*s\n", (int)b, (const char*)a); return g_no_installer ? -L_ENOENT : 0;
     case VS_APP_exit: SAY("the engine is done\n"); vsrun_raw(SYS_exit_group, 0, 0, 0, 0, 0, 0); return 0;
     case VS_APP_tell: {
       static const char* const kNames[] = {"?", "tab new", "tab gone", "tab selected", "url", "title", "loading", "progress", "can go", "security", "keyboard", "dialog", "fullscreen", "find", "error"};

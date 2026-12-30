@@ -117,6 +117,8 @@ class Overlay {
   virtual int ContextMenuNumber() const { return 0; }
   // A question's answer by its number.
   virtual void Choose(size_t index) {}
+  // A button of it by its words. (For trying things.)
+  virtual bool Press(const std::u16string& words) { return false; }
 };
 
 class View {
@@ -185,6 +187,8 @@ class View {
   virtual bool Contains(const gfx::Point& at) const { return bounds().Contains(at); }
   virtual Scroller* AsScroller() { return nullptr; }
   virtual Overlay* AsOverlay() { return nullptr; }
+  // Of a list: as if its row with these words was tapped. (For trying things.)
+  virtual bool TapRow(const std::u16string& words) { return false; }
 
  protected:
   friend class Root;

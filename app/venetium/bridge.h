@@ -70,7 +70,7 @@ private:
     void DoCancel() {}
     static long Call(long n, long a, long b, long c, long d, long e, long f);
     static long Drives(VsDrive* aTo, TInt aMost);
-    static long Install(const char* aPath, TInt aLength);
+    static long OpenFile(const char* aPath, TInt aLength);
     long Canvas(VsCanvas* aCanvas);
     void Present(const TRect& aRect, TUint aTexture, TUint aSize);
     long Shown(TInt aMs);

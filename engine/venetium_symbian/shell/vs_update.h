@@ -75,10 +75,8 @@ class Updater : public network::SimpleURLLoaderStreamConsumer {
   void Keep();
   void Forget();
   void Changed();
-  // Once nothing else lies over the browser and nobody types.
-  void WhenFree(std::function<void()> action);
-  void TryNow();
 
+  void OfferSoon();
   void Offer();
   void ChooseDisk();
   void Chosen(char letter);
@@ -104,12 +102,12 @@ class Updater : public network::SimpleURLLoaderStreamConsumer {
   void OnWritten(int64_t size, base::OnceClosure resume, bool written);
 
   base::FilePath Path(bool whole) const;
-  std::u16string ShownPath() const;
 
   State state_ = State::kIdle;
   std::optional<Release> release_;
   bool compared_ = false;       // in this run: the package is the right one
   bool room_later_ = false;     // the user will make room on C: before it is installed
+  bool offer_waits_ = false;
   char disk_ = 0;
   std::string folder_;
   int64_t had_ = 0;             // of the package, on the disk
@@ -118,8 +116,7 @@ class Updater : public network::SimpleURLLoaderStreamConsumer {
   int percent_ = -1;
   std::unique_ptr<network::SimpleURLLoader> check_, loader_;
   base::SequenceBound<Package> package_;
-  base::OneShotTimer again_, stalled_, day_, free_timer_;
-  std::function<void()> when_free_;
+  base::OneShotTimer again_, stalled_, day_;
   base::RepeatingClosureList changed_;
   base::WeakPtrFactory<Updater> weak_{this};
   base::WeakPtrFactory<Updater> weak_try_{this};

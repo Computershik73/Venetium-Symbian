@@ -30,6 +30,7 @@
 namespace content {
 class BrowserContext;
 class Shell;
+class WebContents;
 }  // namespace content
 
 namespace venetium {
@@ -159,6 +160,8 @@ class Browser {
   void ShowAbout();
   void ShowLog();
   void ShowUpdate();
+  void ShowDownloads();
+  void ExitIfDone();
   void ShowNotice(const std::u16string& text);
   // A card with |commands| beside |at|. -> its number, for the two below (0: any).
   int ShowContextMenu(const gfx::Point& at, const std::u16string& title,
@@ -183,6 +186,10 @@ class Browser {
   void CancelEditing();
   void Edit();
   content::BrowserContext* context() const;
+  // Once nothing else lies over the browser and nobody types: one after another.
+  void WhenFree(Action action);
+  // What a tab was opened for was a file: it is as before, or gone.
+  void PageWasFile(content::WebContents* contents);
   // Over all, until it goes by itself (lists, settings, questions).
   View* AddOverlay(std::unique_ptr<View> overlay);
 
@@ -222,6 +229,7 @@ class Browser {
   void CaptureThumbnail(Tab* tab);
   void KeepPicture(Tab* tab, bool always);
   bool HasTile(const std::string& url);
+  void TryWaiting();
   void After(int ms, Tab* tab, std::function<void(Tab*)> what);
   Tab* InsertTab(std::unique_ptr<Tab> tab, size_t at);
 
@@ -251,7 +259,8 @@ class Browser {
   raw_ptr<InputBar> input_ = nullptr;
   raw_ptr<Notice> notice_ = nullptr;
   raw_ptr<TabStack> stack_ = nullptr;
-  base::OneShotTimer notice_timer_;
+  base::OneShotTimer notice_timer_, waiting_timer_;
+  std::vector<Action> waiting_;
   Animation notice_fade_;
 
   bool editing_ = false, typed_ = false, finding_ = false, fullscreen_ = false;

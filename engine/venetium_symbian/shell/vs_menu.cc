@@ -11,6 +11,7 @@
 #include "base/compiler_specific.h"
 #include "third_party/skia/include/core/SkPathBuilder.h"
 #include "venetium_symbian/shell/vs_browser.h"
+#include "venetium_symbian/shell/vs_downloads.h"
 #include "venetium_symbian/shell/vs_look.h"
 #include "venetium_symbian/shell/vs_store.h"
 #include "venetium_symbian/shell/vs_strings.h"
@@ -199,6 +200,7 @@ class Menu : public CardOverlay {
         {"Bookmarks", &Browser::ShowBookmarks, true},
         {"Recent tabs", &Browser::ShowRecentTabs, true},
         {"History", &Browser::ShowHistory, true},
+        {"Downloads", &Browser::ShowDownloads, true},
         {"Find in page", &Browser::ShowFindBar, page},
         {"Desktop site", &Browser::ToggleDesktopSite, page, browser.IsDesktopSite() ? 1 : 0},
         {"Block ads", &Browser::ToggleAdBlockForSite, page, browser.IsAdBlockOn() ? 1 : 0},
@@ -206,14 +208,16 @@ class Menu : public CardOverlay {
         {"Settings", &Browser::ShowSettings, true},
         {"About Venetium", &Browser::ShowAbout, true},
         // (An iPhone has a button for it.)
-        {"Exit", &Browser::Exit, true},
+        {"Exit", &Browser::ExitIfDone, true},
     };
     if (!update.empty()) {
       items.insert(items.begin(), {nullptr, &Browser::ShowUpdate, true});
     }
     std::vector<std::u16string> titles;
     for (const Item& item : items) {
-      titles.push_back(item.title ? L(item.title) : update);
+      titles.push_back(!item.title                              ? update
+                       : item.what == &Browser::ShowDownloads ? Downloads::Get().Line()
+                                                              : L(item.title));
     }
     const int width = std::min(WidthFor(titles, P(2 * kSide + kCheck + 8)), Root::Get().size().width() - 2 * P(kMargin));
 
@@ -313,6 +317,7 @@ class ContextMenu : public CardOverlay {
         Close();
         action();
       };
+      buttons_.emplace_back(word, button);
       y += row;
     }
     // Under the finger, or over it where there is no room under it: what was
@@ -326,8 +331,19 @@ class ContextMenu : public CardOverlay {
     const int left = std::clamp(at.x() - width / 2, margin, std::max(margin, size.width() - margin - width));
     card_->Place(gfx::Rect(left, top, width, y));
   }
+  bool Press(const std::u16string& words) override {
+    for (const auto& [word, button] : buttons_) {
+      if (word == words) {
+        Action action = button->on_tap;
+        action();
+        return true;
+      }
+    }
+    return false;
+  }
 
  private:
+  std::vector<std::pair<std::u16string, raw_ptr<Button>>> buttons_;
   int ContextMenuNumber() const override { return number_; }
   const int number_ = ++g_last_number;
   const std::u16string title_;

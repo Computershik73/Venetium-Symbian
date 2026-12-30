@@ -270,7 +270,7 @@ run() {
   echo "language=${VS_LANGUAGE:-ru}" > "$D/home/profile/settings"
   local LINK=${LINK:-246}
   { echo "wait 1500"; echo "idle 1500"; part_$1; } | sed "s|^shot \(.*\)|shot $D/\1.ppm|" > "$D/script"; echo quit >> "$D/script"
-  VENETIUM_HOME="$D/home" VSRUN_KERNEL=own VSRUN_SCRIPT="$D/script" timeout 150 qemu-arm -cpu arm1176 "$VS_WORK/vsrun" "${VS_ENGINE:-$VS_OUT/venetium_engine}" ${VS_FLAGS:-} > "$D/log" 2>&1
+  VENETIUM_HOME="$D/home" VSRUN_KERNEL=own VSRUN_SCRIPT="$D/script" timeout 150 qemu-arm -cpu arm1176 "$VS_WORK/vsrun" "${VS_ENGINE:-$VS_OUT/venetium_engine}" --vs-update-url=http://127.0.0.1:1/none ${VS_FLAGS:-} > "$D/log" 2>&1
   local end=$?
   for f in "$D"/*.ppm; do [ -e "$f" ] && pnmtopng "$f" > "${f%.ppm}.png" 2>/dev/null && rm "$f"; done
   echo "$1: ended with $end, $(ls "$D"/*.png 2>/dev/null | wc -l) of $(grep -c '^shot' "$D/script") pictures"
