@@ -199,6 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Venetium の表示言語と、ウェブサイトに要求する言語です。";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Venetium の広告ブロッカーが %@ をブロックしました。メニューの「広告をブロック」で、サイトごとにオフにできます。";
 "Version" = "バージョン";
+"Volume: %@" = "音量: %@";
 "Web address" = "ウェブアドレス";
 "What was downloaded is kept, and the download will go on from there." = "ダウンロード済みの部分は保存され、続きから再開します。";
 "Which disk to download the update to?" = "アップデートをどのディスクにダウンロードしますか?";

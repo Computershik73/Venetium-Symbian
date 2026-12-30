@@ -15,7 +15,10 @@ extern RFs gVsFs;
 // or fault leaves the program there, to be read. gVsEnded: 0, or 1 + the status.
 extern TBool gVsKeep;
 extern volatile TInt gVsEnded;
+// Called before the program ends of a fault: what must not be left open is closed there.
+extern void (*gVsBeforeEnd)();
 TBool VsLogTake(TDes8& aText);
+void VsTellWhere();   // engine.cpp: into the log, what each thread waits for
 void VsThreadTimes(TBool aTell);
 void VsNetTell();
 

@@ -199,6 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Los textos de Venetium y el idioma que se solicita a los sitios web.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "El bloqueador de anuncios de Venetium ha bloqueado %@. La opción «Bloquear anuncios» del menú lo desactiva para un sitio.";
 "Version" = "Versión";
+"Volume: %@" = "Volumen: %@";
 "Web address" = "Dirección web";
 "What was downloaded is kept, and the download will go on from there." = "Lo descargado se conserva: la descarga seguirá desde ahí.";
 "Which disk to download the update to?" = "¿En qué disco descargar la actualización?";

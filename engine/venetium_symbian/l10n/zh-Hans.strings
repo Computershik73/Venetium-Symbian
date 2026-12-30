@@ -199,6 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Venetium 界面所用的语言，也是向网站请求的语言。";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Venetium 的广告拦截器拦截了 %@。您可通过菜单中的“拦截广告”为某个网站关闭拦截功能。";
 "Version" = "版本";
+"Volume: %@" = "音量:%@";
 "Web address" = "网址";
 "What was downloaded is kept, and the download will go on from there." = "已下载的部分会保留,下载将从该处继续。";
 "Which disk to download the update to?" = "将更新下载到哪个磁盘?";

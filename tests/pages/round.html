@@ -1,0 +1,10 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Round corners</title>
+<style>body{margin:8px;font:14px sans-serif;background:#cde}
+.b{overflow:hidden;margin:6px 0;will-change:transform;transform:translateZ(0)} .b>*{will-change:transform}
+video{width:100%;display:block}</style>
+<!-- What the graphics chip has to cut: a film, plain colors, text; one radius, four, a circle. -->
+<div class=b style="border-radius:24px;width:300px"><video id=v src="film.mp4" muted playsinline loop autoplay></video></div>
+<div class=b style="border-radius:0 40px 10px 25px;height:80px;background:#a33"><div style="height:80px;background:#fff;opacity:.8">four different corners, half seen through, with text that is cut off at the left and at the right</div></div>
+<div style="display:flex;gap:10px"><div class=b style="border-radius:50%;width:90px;height:90px"><div style="height:90px;background:#283">circle</div></div>
+<div class=b style="border-radius:12px;width:120px;height:90px"><div style="height:90px;background:linear-gradient(90deg,#f80,#08f)">gradient</div></div></div>
+<div class=b style="border-radius:16px;height:120px"><div style="height:400px;background:repeating-linear-gradient(#fff 0 20px,#79b 20px 40px)">stripes under the edge</div></div>

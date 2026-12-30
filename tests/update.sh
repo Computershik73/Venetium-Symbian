@@ -4,7 +4,7 @@
 # server of its own: update.sh [CASE...], all side by side, a minute. Pictures and
 # logs in ~/vs/update/CASE. Run inside tools/vs, after the engine's build.
 source "$(dirname "$0")/../tools/env.sh"
-P=18099; A=http://127.0.0.1:$P; O=~/vs/update; E="${ENGINE:-$VS_OUT/venetium_engine}"
+P=18107; A=http://127.0.0.1:$P; O=~/vs/update; E="${ENGINE:-$VS_OUT/venetium_engine}"
 mkdir -p "$O"; [ -s "$O/package" ] || head -c 3500000 /dev/urandom > "$O/package"
 python3 "$VS_ROOT/tests/update-server.py" $P "$O/package" > "$O/server.log" 2>&1 & server=$!
 trap 'kill $server 2>/dev/null' EXIT

@@ -44,6 +44,7 @@ struct Pipe {
   vsk_u64 read;  // all bytes so far; read + count: all written
   Handles* handles;
   int readers, writers;
+  bool over;  // shutdown(): what is in it can be read, more does not come
   File* reader;
   File* writer;
 };
@@ -103,6 +104,7 @@ uint32_t Ready(File* f) {
   switch (f->kind) {
     case kPipe: {
       uint32_t r = 0;
+      if (f->pipe.in && f->pipe.in->over) r |= L_EPOLLIN | L_EPOLLRDHUP | (f->pipe.out && f->pipe.out->over ? L_EPOLLHUP : 0);
       if (f->pipe.in) { if (f->pipe.in->count) r |= L_EPOLLIN; if (!f->pipe.in->writers) r |= f->pipe.pair ? L_EPOLLIN | L_EPOLLHUP | L_EPOLLRDHUP : L_EPOLLHUP; }
       if (f->pipe.out) { if (f->pipe.out->count < kPipeSize) r |= L_EPOLLOUT; if (!f->pipe.out->readers) r |= L_EPOLLERR; }
       return r;
@@ -224,7 +226,7 @@ int PipeRead(File* f, char* to, size_t size, bool peek, bool wait, Handles** tak
   if (!p) return -L_EBADF;
   VskGuard guard(&g_lock);
   while (!p->count) {
-    if (!p->writers) return 0;
+    if (!p->writers || p->over) return 0;
     if ((f->flags & L_O_NONBLOCK) || !wait) return -L_EAGAIN;
     WaitIn(&g_pollers, -1);
   }
@@ -249,6 +251,18 @@ int PipeRead(File* f, char* to, size_t size, bool peek, bool wait) {
   return r;
 }
 
+// Whoever waits for it at either end wakes up (so Chromium ends its sound threads).
+int PipeShutdown(File* f, int how) {
+  if (how < 0 || how > 2) return -L_EINVAL;
+  VskGuard guard(&g_lock);
+  if (how != 1 && f->pipe.in) f->pipe.in->over = true;
+  if (how != 0 && f->pipe.out) f->pipe.out->over = true;
+  File* other = f->pipe.in ? f->pipe.in->writer : f->pipe.out ? f->pipe.out->reader : NULL;
+  Changed(f);
+  if (other) Changed(other);
+  return 0;
+}
+
 // `give`: files to go with the first byte; NULL again once they are under way.
 int PipeWrite(File* f, const char* from, size_t size, bool wait, Handles** give = NULL) {
   Pipe* p = f->pipe.out;
@@ -256,7 +270,7 @@ int PipeWrite(File* f, const char* from, size_t size, bool wait, Handles** give 
   VskGuard guard(&g_lock);
   size_t done = 0;
   while (done < size) {
-    if (!p->readers) return done ? (int)done : -L_EPIPE;
+    if (!p->readers || p->over) return done ? (int)done : -L_EPIPE;
     unsigned room = kPipeSize - p->count;
     // (Short messages are not cut.)
     if (!room || (size <= 4096 && room < size)) {
@@ -760,7 +774,8 @@ long SocketCall(long n, int fd, long b, long c, long d, long e, long f_) {
   } else if (f->kind == kPipe) {  // socketpair()
     if (n == N_send || n == N_sendto) r = PipeWrite(f, (char*)b, c, !(d & 0x40));
     else if (n == N_recv || n == N_recvfrom) r = PipeRead(f, (char*)b, c, d & 2, !(d & 0x40));
-    else r = n == N_shutdown || n == N_setsockopt ? 0 : -L_EOPNOTSUPP;
+    else if (n == N_shutdown) r = PipeShutdown(f, b);
+    else r = n == N_setsockopt ? 0 : -L_EOPNOTSUPP;
   } else if (f->kind != kSocket) {
     r = -L_ENOTSOCK;
   } else switch (n) {
@@ -982,6 +997,8 @@ long vsk_files_call(long n, long a, long b, long c, long d, long e, long f_) {
     case N_fcntl64: return Control(a, b, c);
     case N_ioctl:
       if (b == 0x5421) return WITH(a, (f->flags = *(int*)c ? f->flags | L_O_NONBLOCK : f->flags & ~L_O_NONBLOCK, 0));  // FIONBIO
+      // FIONREAD: how much there is to read. (Sound's two ends ask each other so.)
+      if (b == 0x541B) return WITH(a, f->kind == kPipe && f->pipe.in ? (*(int*)c = (int)f->pipe.in->count, 0) : -L_ENOTTY);
       // The log is a terminal: the libc then writes line by line.
       if (b == 0x5413) return WITH(a, f->kind == kLog ? (memset((void*)c, 0, 8), 0) : -L_ENOTTY);  // TIOCGWINSZ
       return -L_ENOTTY;

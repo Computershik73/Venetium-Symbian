@@ -9,6 +9,9 @@
 //   key CODE | go N | js SCRIPT | shot (to E:\Venetium\shot.raw; and what the browser
 //   itself has there, without other programs' things over it, to own.raw)
 //   state (threads and connections, to the log)
+//   where (what each of the engine's threads waits for: tools/where.py names it)
+//   fall N (the program panics: what does its user see of it?)
+//   chip (the graphics chip's memory and the program's own)
 //   (the phone's light stays on for as long)
 //   turn 1|0 (on its side or upright) | wait MS | quit
 #ifndef VENETIUM_REMOTE_H_

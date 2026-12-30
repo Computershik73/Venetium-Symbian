@@ -2,12 +2,14 @@
 # Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
 # A small program for tests alone: out/vsgl.sis, app/test/vsgl.cpp, what a phone's
 # graphics chip can do; "keep": out/vskeep.sis, app/test/vskeep.cpp, keeps the
-# phone awake; "ram": out/vsram.sis, app/test/vsram.cpp, how much memory a phone gives.
+# phone awake; "ram": out/vsram.sis, app/test/vsram.cpp, how much memory a phone gives;
+# "media": out/vsmedia.sis, app/test/vsmedia.cpp, its sound and its video decoders.
 # Run inside tools/vs.
 set -eo pipefail
 source "$(dirname "$0")/env.sh"
 N=vsgl U=E7A80026 L="efsrv ws32 gdi hal libegl libglesv2" D="graphics test" C="ReadUserData+WriteUserData"
 [ "${1:-}" = keep ] && N=vskeep U=E7A80027 L="efsrv avkon ws32" D="keeps awake" C="$C+SwEvent"
+[ "${1:-}" = media ] && N=vsmedia U=E7A80029 L="efsrv devvideo mediaclientaudiostream mmfdevsound mediaclientaudio bafl ws32 gdi libegl libglesv2" D="media test"
 [ "${1:-}" = ram ] && N=vsram U=E7A80028 L="efsrv hal" D="memory test"
 E="${VS_EPOC:-/mnt/c/Users/User/Documents/GitHub/browser-symbian/sdk/SDK/epoc32}"
 bash "$VS_ROOT/tools/build-host.sh" ../app/test/$N

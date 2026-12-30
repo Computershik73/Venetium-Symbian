@@ -60,6 +60,7 @@
 #include "venetium_symbian/shell/vs_identity.h"
 #include "venetium_symbian/shell/vs_disks.h"
 #include "venetium_symbian/shell/vs_downloads.h"
+#include "venetium_symbian/shell/vs_film_pixels.h"
 #include "venetium_symbian/shell/vs_look.h"
 #include "venetium_symbian/shell/vs_site_icons.h"
 #include "venetium_symbian/shell/vs_site_settings.h"
@@ -885,6 +886,9 @@ Browser::~Browser() = default;
 void Browser::Start(PageHost* host) {
   LOG(WARNING) << "vs: the browser begins";
   host_ = host;
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("vs-film-planes")) {
+    g_film_planes = true;  // (On a PC, which has no such chip: for trying it.)
+  }
   SetDark(Store::Get().dark_theme());
   ApplyAdBlock();
   UpdateControlsHeights();
@@ -2561,6 +2565,9 @@ void Browser::Do(const std::string& name) {
     } else {
       LOG(WARNING) << "vs: no question";
     }
+  } else if (word == "volume") {
+    // (The phone's keys: 0 to 10.)
+    ShowNotice(L("Volume: %@", base::UTF8ToUTF16(rest)));
   } else if (word == "notice") {
     ShowNotice(base::UTF8ToUTF16(rest));
   } else {

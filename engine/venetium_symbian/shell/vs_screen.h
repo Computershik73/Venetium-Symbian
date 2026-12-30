@@ -15,12 +15,14 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "third_party/skia/include/core/SkColor.h"
 #include "third_party/skia/include/core/SkPixmap.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/rect_f.h"
+#include "ui/gfx/geometry/rrect_f.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/geometry/transform.h"
 #include "venetium_symbian/shell/vs_app.h"
@@ -44,6 +46,8 @@ class Screen {
   // stays as it was.
   void Begin(const gfx::Size& size);
   void SetScissor(const gfx::Rect* rect);
+  // What is drawn next is seen only within |round| (null: all of it).
+  void SetRound(const gfx::RRectF* round);
   void Clear(SkColor4f color);
   void DrawRect(const gfx::Transform& transform, const gfx::RectF& rect, SkColor4f color, bool blend);
   // |pixels| are looked at only when |key| is not known yet.
@@ -54,6 +58,9 @@ class Screen {
   void ReadBack(const SkPixmap& frame);
   void End(const gfx::Rect& damage);
 
+  // (g_with_room.)
+  static void WithRoom(void (*open)(void*), void* what);
+
  private:
   struct Texture {
     unsigned id = 0;
@@ -63,20 +70,40 @@ class Screen {
   };
   Screen(const VsGl& gl);
   bool Start();
-  unsigned MakeProgram(const char* fragment);
-  void Use(unsigned program);
+  // [1]: with corners cut off.
+  struct Program {
+    unsigned id = 0;
+    int scale = -1, opacity = -1, color = -1, light = -1, colors = -1, box = -1, radii = -1;
+  };
+  bool MakeProgram(Program* both, const char* uniforms, const char* color);
+  void Use(const Program& program);
+  // The one of the two for this quad; what is not opaque then is blended.
+  const Program& Choose(const Program* both, const gfx::Transform& transform, const gfx::RectF& rect, bool* blend);
+  void Blend(bool blend);
   Texture Take(const gfx::Size& size);
   void Fill(const Texture& texture, const SkPixmap& pixels, const gfx::Rect& part);
   Texture* Find(uint64_t key, const SkPixmap& pixels);
   bool MakeRoom();
+  void DropAll();
   void Quad(const gfx::Transform& transform, const gfx::RectF& rect, const gfx::RectF& uv);
   void DoForget(uint64_t key);
+  // A film's planes, each a texture of its own; false: they cannot be.
+  bool DrawFilm(const gfx::Transform& transform, const gfx::RectF& rect, uint64_t key, const SkPixmap& pixels,
+                const gfx::RectF& part, float opacity, bool blend);
 
   const VsGl gl_;
   gfx::Size size_;
   unsigned target_ = 0, buffer_ = 0;
-  unsigned copy_ = 0, plain_ = 0, program_ = 0;
-  int copy_scale_ = -1, copy_opacity_ = -1, plain_scale_ = -1, plain_color_ = -1;
+  unsigned program_ = 0;
+  Program copy_[2], plain_[2], film_[2];
+  std::optional<gfx::RRectF> round_;
+  struct Film {
+    unsigned ids[3] = {};
+    gfx::Size size;  // of the light's texture
+    uint64_t key = 0;
+    unsigned used = 0;
+  };
+  Film films_[2];  // (one is on its way to the screen while the next is filled)
   std::map<uint64_t, Texture> textures_;
   std::vector<Texture> free_;
   Texture frame_;  // for Upload()

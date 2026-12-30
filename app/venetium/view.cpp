@@ -334,23 +334,20 @@ void CVsView::Interface(const VsUi& aUi)
     iUi = aUi;
     iOvers++;
     if (iMessage.Length()) { iMessage.Zero(); Window().Invalidate(); }
-    if (aUi.new_width > 0 && aUi.new_height > 0)
+    if (iChip) iChip->TakeInterface(aUi);
+    else if (aUi.new_width > 0 && aUi.new_height > 0)
         {
-        if (iChip) iChip->TakeInterface(aUi);
-        else
+        TSize size(aUi.width, aUi.height);
+        if (!iOver || iOver->SizeInPixels() != size)
             {
-            TSize size(aUi.width, aUi.height);
-            if (!iOver || iOver->SizeInPixels() != size)
-                {
-                delete iOver;
-                iOver = new CFbsBitmap;
-                if (!iOver || iOver->Create(size, EColor16MAP) != KErrNone) { delete iOver; iOver = NULL; return; }
-                }
-            TUint8* to = (TUint8*)iOver->DataAddress();
-            TInt stride = iOver->DataStride();
-            for (TInt y = aUi.y; y < aUi.y + aUi.new_height; y++)
-                Mem::Copy(to + y * stride + aUi.x * 4, (const TUint8*)aUi.pixels + y * aUi.stride + aUi.x * 4, aUi.new_width * 4);
+            delete iOver;
+            iOver = new CFbsBitmap;
+            if (!iOver || iOver->Create(size, EColor16MAP) != KErrNone) { delete iOver; iOver = NULL; return; }
             }
+        TUint8* to = (TUint8*)iOver->DataAddress();
+        TInt stride = iOver->DataStride();
+        for (TInt y = aUi.y; y < aUi.y + aUi.new_height; y++)
+            Mem::Copy(to + y * stride + aUi.x * 4, (const TUint8*)aUi.pixels + y * aUi.stride + aUi.x * 4, aUi.new_width * 4);
         }
     Compose();
     }

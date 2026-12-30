@@ -199,6 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "لغة واجهة Venetium، واللغة التي تُطلب من المواقع الإلكترونية.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "حظرت أداة حظر الإعلانات في Venetium الموقع %@. يمكن إيقافها لموقع ما من خيار «حظر الإعلانات» في القائمة.";
 "Version" = "الإصدار";
+"Volume: %@" = "مستوى الصوت: %@";
 "Web address" = "عنوان الويب";
 "What was downloaded is kept, and the download will go on from there." = "تم الاحتفاظ بما تم تنزيله، وسيُستأنف التنزيل من هناك.";
 "Which disk to download the update to?" = "إلى أي قرص تريد تنزيل التحديث؟";

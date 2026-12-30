@@ -2496,3 +2496,274 @@ index 2a49d3a2..34797cd5 100644
    storage::GetNominalDynamicSettings(
        GetPath(), browser_context_->IsOffTheRecord(),
        storage::GetDefaultDeviceInfoHelper(), std::move(callback));
+diff --git a/components/viz/service/display/software_renderer.cc b/components/viz/service/display/software_renderer.cc
+index 6e58e67c..3087be46 100644
+--- a/components/viz/service/display/software_renderer.cc
++++ b/components/viz/service/display/software_renderer.cc
+@@ -3,6 +3,9 @@
+ // found in the LICENSE file.
+ 
+ #include "components/viz/service/display/software_renderer.h"
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_film_pixels.h"
++#endif
+ 
+ #if defined(VENETIUM_SYMBIAN)
+ #include "base/command_line.h"
+@@ -471,8 +474,8 @@ const char* SoftwareRenderer::WhyNotOnScreen() {
+     if (state->blend_mode != SkBlendMode::kSrcOver) {
+       return "a blend mode";
+     }
+-    if (!state->mask_filter_info.IsEmpty()) {
+-      return "rounded corners";
++    if (state->mask_filter_info.HasGradientMask()) {
++      return "a gradient for a mask";
+     }
+     switch (quad->material) {
+       case DrawQuad::Material::kSolidColor:
+@@ -532,7 +535,18 @@ void SoftwareRenderer::DrawQuadOnScreen(const DrawQuad* quad) {
+   gfx::Transform transform = state->quad_to_target_transform;
+   transform.PostConcat(current_frame()->target_to_device_transform);
+   transform.Flatten();
+-  screen_->SetScissor(is_scissor_enabled_ ? &scissor_rect_ : nullptr);
++  if (ShouldApplyRoundedCorner(quad)) {
++    const gfx::RRectF& round = state->mask_filter_info.rounded_corner_bounds();
++    gfx::Rect within = gfx::ToEnclosingRect(round.rect());
++    if (is_scissor_enabled_) {
++      within.Intersect(scissor_rect_);
++    }
++    screen_->SetScissor(&within);
++    screen_->SetRound(&round);
++  } else {
++    screen_->SetScissor(is_scissor_enabled_ ? &scissor_rect_ : nullptr);
++    screen_->SetRound(nullptr);
++  }
+   const bool blend = quad->ShouldDrawWithBlending();
+   const gfx::RectF rect(quad->visible_rect);
+   const bool smooth = !transform.IsIdentityOrIntegerTranslation();
+@@ -677,6 +691,14 @@ void SoftwareRenderer::DrawTextureQuad(const TextureDrawQuad* quad) {
+   if (!lock.valid())
+     return;
+   const SkImage* image = lock.sk_image();
++#if defined(VENETIUM_SYMBIAN)
++  // (A film's planes, but this frame is not the chip's to draw.)
++  sk_sp<SkImage> film_image;
++  if (SkPixmap planes; image->peekPixels(&planes) && venetium::AsFilm(planes)) {
++    film_image = venetium::FilmImage(venetium::AsFilm(planes), planes.info());
++    image = film_image.get();
++  }
++#endif
+   gfx::RectF uv_rect = quad->GetUnnormalizedTexCoords(
+       gfx::Size(image->width(), image->height()));
+   gfx::RectF visible_uv_rect = cc::MathUtil::ScaleRectProportional(
+diff --git a/media/audio/BUILD.gn b/media/audio/BUILD.gn
+index fb3a0e10..264d4d00 100644
+--- a/media/audio/BUILD.gn
++++ b/media/audio/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/linux/pkg_config.gni")
++import("//build/config/venetium_symbian.gni")
+ import("//media/media_options.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ import("//tools/generate_stubs/rules.gni")
+@@ -292,6 +293,13 @@ source_set("audio") {
+   if (is_linux || is_chromeos) {
+     sources += [ "linux/audio_manager_linux.cc" ]
+   }
++  if (is_venetium_symbian) {
++    # The phone's own streams of samples.
++    sources += [
++      "//venetium_symbian/media/vs_sound.cc",
++      "//venetium_symbian/media/vs_sound.h",
++    ]
++  }
+ 
+   if (use_alsa) {
+     libs += [ "asound" ]
+diff --git a/media/audio/linux/audio_manager_linux.cc b/media/audio/linux/audio_manager_linux.cc
+index e3860aff..28fe62ca 100644
+--- a/media/audio/linux/audio_manager_linux.cc
++++ b/media/audio/linux/audio_manager_linux.cc
+@@ -8,6 +8,9 @@
+ #include "base/logging.h"
+ #include "build/build_config.h"
+ #include "media/audio/fake_audio_manager.h"
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/media/vs_sound.h"
++#endif
+ #include "media/base/media_switches.h"
+ #include "media/media_buildflags.h"
+ 
+@@ -36,6 +39,11 @@ std::unique_ptr<media::AudioManager> CreateAudioManager(
+                                               audio_log_factory);
+   }
+ 
++#if defined(VENETIUM_SYMBIAN)
++  return std::make_unique<venetium::SoundManager>(std::move(audio_thread),
++                                                  audio_log_factory);
++#endif
++
+ #if BUILDFLAG(USE_CRAS)
+   if (base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kUseCras)) {
+     return std::make_unique<AudioManagerCras>(std::move(audio_thread),
+diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
+index 96db9b63..6b5202d3 100644
+--- a/media/base/supported_types.cc
++++ b/media/base/supported_types.cc
+@@ -524,6 +524,13 @@ bool IsDefaultDecoderSupportedVideoType(const VideoType& type) {
+     case VideoCodec::kTheora:
+       return IsDecoderBuiltInVideoCodec(type.codec);
+     case VideoCodec::kH264:
++#if defined(VENETIUM_SYMBIAN)
++      // What these phones' decoder takes: up to 1280 x 720 at 30 a second. A page
++      // that asks then offers no more. (0: it did not say.)
++      return type.level <= 31 && (type.profile == H264PROFILE_BASELINE ||
++                                  type.profile == H264PROFILE_MAIN ||
++                                  type.profile == H264PROFILE_HIGH);
++#endif
+       return true;
+     case VideoCodec::kVP8:
+       return IsDecoderBuiltInVideoCodec(type.codec)
+diff --git a/media/renderers/BUILD.gn b/media/renderers/BUILD.gn
+index 0936c828..45e48948 100644
+--- a/media/renderers/BUILD.gn
++++ b/media/renderers/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//media/media_options.gni")
+ 
+ source_set("renderers") {
+@@ -39,6 +40,13 @@ source_set("renderers") {
+     "video_resource_updater.cc",
+     "video_resource_updater.h",
+   ]
++  if (is_venetium_symbian) {
++    # H.264 by the phone's own decoder.
++    sources += [
++      "//venetium_symbian/media/vs_film_decoder.cc",
++      "//venetium_symbian/media/vs_film_decoder.h",
++    ]
++  }
+ 
+   deps = [
+     "//base",
+diff --git a/media/renderers/default_decoder_factory.cc b/media/renderers/default_decoder_factory.cc
+index 6ca12adc..7aee8ae7 100644
+--- a/media/renderers/default_decoder_factory.cc
++++ b/media/renderers/default_decoder_factory.cc
+@@ -19,6 +19,10 @@
+ #include "media/media_buildflags.h"
+ #include "media/video/gpu_video_accelerator_factories.h"
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/media/vs_film_decoder.h"
++#endif
++
+ #if !BUILDFLAG(IS_ANDROID)
+ #include "media/filters/decrypting_audio_decoder.h"
+ #include "media/filters/decrypting_video_decoder.h"
+@@ -136,6 +140,12 @@ void DefaultDecoderFactory::CreateVideoDecoders(
+         std::move(request_overlay_info_cb), target_color_space, video_decoders);
+   }
+ 
++#if defined(VENETIUM_SYMBIAN)
++  // (The phone's: what it does not take goes to FFmpeg.)
++  video_decoders->push_back(
++      std::make_unique<venetium::FilmDecoder>(task_runner));
++#endif
++
+ #if BUILDFLAG(ENABLE_LIBVPX)
+   video_decoders->push_back(std::make_unique<OffloadingVpxVideoDecoder>());
+ #endif
+diff --git a/media/renderers/video_resource_updater.cc b/media/renderers/video_resource_updater.cc
+index b7227c43..73dcd6cc 100644
+--- a/media/renderers/video_resource_updater.cc
++++ b/media/renderers/video_resource_updater.cc
+@@ -3,6 +3,11 @@
+ // found in the LICENSE file.
+ #include "media/renderers/video_resource_updater.h"
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "third_party/libyuv/include/libyuv/planar_functions.h"
++#include "venetium_symbian/shell/vs_film_pixels.h"
++#endif
++
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+@@ -910,6 +915,58 @@ viz::SharedImageFormat VideoResourceUpdater::GetSoftwareOutputFormat(
+   return yuv_si_format;
+ }
+ 
++#if defined(VENETIUM_SYMBIAN)
++namespace {
++
++// The planes as they are, for the graphics chip (vs_film_pixels.h). Without one:
++// in one pass, not by way of Skia's picture of it.
++bool TransferFilm(const VideoFrame& frame, const SkPixmap& to) {
++  if (frame.format() != PIXEL_FORMAT_I420 || !to.addr()) {
++    return false;
++  }
++  const int width = frame.coded_size().width(), height = frame.coded_size().height();
++  if (width > to.width() || height > to.height()) {
++    return false;
++  }
++  if (!venetium::g_film_planes ||
++      !venetium::FilmFits(width, height, to.computeByteSize())) {
++    const gfx::Rect seen = frame.visible_rect();
++    const size_t skip = seen.y() * to.rowBytes() + seen.x() * 4;
++    PaintCanvasVideoRenderer::ConvertVideoFrameToRGBPixels(
++        &frame,
++        UNSAFE_TODO(base::span(static_cast<uint8_t*>(to.writable_addr()) + skip,
++                               to.computeByteSize() - skip)),
++        to.rowBytes(), kN32_SkColorType, /*premultiply_alpha=*/true,
++        PaintCanvasVideoRenderer::kFilterNone, /*disable_threading=*/true);
++    return true;
++  }
++  auto* head = static_cast<venetium::FilmPixels*>(to.writable_addr());
++  UNSAFE_TODO(memcpy(head->mark, venetium::kFilmMark, sizeof head->mark));
++  head->width = width;
++  head->height = height;
++  head->stride = (width + 7) & ~7;
++  const gfx::ColorSpace colors = frame.ColorSpace();
++  head->kind =
++      (colors.GetMatrixID() == gfx::ColorSpace::MatrixID::BT709 ? 1 : 0) |
++      (colors.GetRangeID() == gfx::ColorSpace::RangeID::FULL ? 2 : 0);
++  const base::TimeTicks began = base::TimeTicks::Now();
++  libyuv::I420Copy(
++      frame.data(VideoFrame::Plane::kY), frame.stride(VideoFrame::Plane::kY),
++      frame.data(VideoFrame::Plane::kU), frame.stride(VideoFrame::Plane::kU),
++      frame.data(VideoFrame::Plane::kV), frame.stride(VideoFrame::Plane::kV),
++      const_cast<uint8_t*>(venetium::FilmPlane(head, 0)), head->stride,
++      const_cast<uint8_t*>(venetium::FilmPlane(head, 1)), head->stride / 2,
++      const_cast<uint8_t*>(venetium::FilmPlane(head, 2)), head->stride / 2,
++      width, height);
++  venetium::g_film_times.kept++;
++  venetium::g_film_times.kept_us += static_cast<int>(
++      (base::TimeTicks::Now() - began).InMicroseconds());
++  return true;
++}
++
++}  // namespace
++#endif
++
+ void VideoResourceUpdater::TransferRGBPixelsToPaintCanvas(
+     scoped_refptr<VideoFrame> video_frame,
+     FrameResource* software_resource) {
+@@ -919,6 +976,11 @@ void VideoResourceUpdater::TransferRGBPixelsToPaintCanvas(
+ 
+   CHECK(software_resource->is_software());
+   DCHECK_EQ(software_resource->format(), viz::SinglePlaneFormat::kBGRA_8888);
++#if defined(VENETIUM_SYMBIAN)
++  if (TransferFilm(*video_frame, software_resource->pixmap())) {
++    return;
++  }
++#endif
+   SkBitmap sk_bitmap;
+   sk_bitmap.installPixels(software_resource->pixmap());
+   // This is software path, so |canvas| and |video_frame| are always

@@ -1,7 +1,9 @@
+#include <poll.h>
 /* Files, shared memory and the network of host/kernel, as Chromium uses them.
  * argv[1]: a port on 127.0.0.1 with an HTTP server, or - ; argv[2]: a site. */
 #define _GNU_SOURCE
 #include "../libc/vs_host.h"
+#include <sys/ioctl.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -26,6 +28,7 @@ long vs_syscall(long n, long a, long b, long c, long d, long e, long f);
 static int ep, wake;
 static void* waker(void* a) { usleep(30000); uint64_t one = 1; write(wake, &one, 8); return 0; }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+static void* receiver(void* fd) { char b[4]; return (void*)(long)recv((int)(long)fd, b, 4, 0); }
 int main(int argc, char** argv) {
   char b[4096]; struct stat st;
   mkdir("/tmp/vsk", 0755); CHECK(!stat("/tmp/vsk", &st) && S_ISDIR(st.st_mode)); CHECK(mkdir("/tmp/vsk", 0755) && errno == EEXIST);
@@ -53,7 +56,13 @@ int main(int argc, char** argv) {
   double t = now(); CHECK(epoll_wait(ep, g, 8, 25) == 0); t = now() - t; CHECK(t >= 24 && t < 200);
   pthread_t th; pthread_create(&th, 0, waker, 0); t = now(); CHECK(epoll_wait(ep, g, 8, 5000) == 1 && g[0].data.u64 == 77); t = now() - t; CHECK(t < 1000); pthread_join(th, 0); CHECK(epoll_wait(ep, g, 8, 0) == 1); uint64_t n; CHECK(read(wake, &n, 8) == 8);
   e.events = EPOLLIN | EPOLLONESHOT; CHECK(!epoll_ctl(ep, EPOLL_CTL_MOD, wake, &e)); n = 1; write(wake, &n, 8); CHECK(epoll_wait(ep, g, 8, 100) == 1); CHECK(epoll_wait(ep, g, 8, 0) == 0); read(wake, &n, 8);
-  int sp[2]; CHECK(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, sp)); CHECK(recv(sp[0], b, 10, 0) < 0 && errno == EAGAIN); CHECK(send(sp[1], "abc", 3, 0) == 3 && recv(sp[0], b, 10, 0) == 3); close(sp[1]); CHECK(recv(sp[0], b, 10, 0) == 0); close(sp[0]);
+  int sp[2]; CHECK(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, sp)); CHECK(recv(sp[0], b, 10, 0) < 0 && errno == EAGAIN); { int there = 7; CHECK(!ioctl(sp[0], FIONREAD, &there) && there == 0); CHECK(send(sp[1], "abc", 3, 0) == 3 && !ioctl(sp[0], FIONREAD, &there) && there == 3 && recv(sp[0], b, 10, 0) == 3); } close(sp[1]); CHECK(recv(sp[0], b, 10, 0) == 0); close(sp[0]);
+  {  // shutdown() ends a thread's waiting for the other end (Chromium's sound threads)
+    CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, sp)); pthread_create(&th, 0, receiver, (void*)(long)sp[0]); usleep(30000); CHECK(!shutdown(sp[0], SHUT_RDWR));
+    void* got = (void*)7; pthread_join(th, &got); CHECK(got == 0); CHECK(recv(sp[1], b, 10, 0) == 0); CHECK(send(sp[1], "abc", 3, MSG_NOSIGNAL) < 0 && errno == EPIPE);
+    struct pollfd p = {sp[0], POLLIN}; CHECK(poll(&p, 1, 0) == 1 && (p.revents & (POLLIN | POLLHUP)) == (POLLIN | POLLHUP)); close(sp[0]); close(sp[1]);
+    CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, sp)); CHECK(send(sp[1], "abc", 3, 0) == 3 && !shutdown(sp[1], SHUT_WR)); CHECK(recv(sp[0], b, 10, 0) == 3 && recv(sp[0], b, 10, 0) == 0); CHECK(send(sp[0], "de", 2, 0) == 2 && recv(sp[1], b, 10, 0) == 2); close(sp[0]); close(sp[1]);
+  }
   {  // files sent with a message, one lot at a time
     CHECK(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, sp)); int mem[3]; char* own[3];
     for (int i = 0; i < 3; i++) { mem[i] = memfd_create("x", 0); CHECK(!ftruncate(mem[i], 8192)); own[i] = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, mem[i], 0); CHECK(own[i] != MAP_FAILED); own[i][4097] = 'a' + i; }

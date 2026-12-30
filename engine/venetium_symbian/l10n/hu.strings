@@ -199,6 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "A Venetium szövegeinek nyelve, és az a nyelv, amelyet a webhelyektől kér.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "A Venetium hirdetésblokkolója letiltotta a következőt: %@. A menü „Hirdetések letiltása” pontjával egy webhelyen kikapcsolható.";
 "Version" = "Verzió";
+"Volume: %@" = "Hangerő: %@";
 "Web address" = "Webcím";
 "What was downloaded is kept, and the download will go on from there." = "A már letöltött rész megmarad: a letöltés onnan folytatódik.";
 "Which disk to download the update to?" = "Melyik lemezre töltse le a frissítést?";

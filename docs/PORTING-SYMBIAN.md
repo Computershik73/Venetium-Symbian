@@ -161,6 +161,57 @@ once in the file Blink puts its pictures' data away to (`DiskDataAllocator`), an
 its zeros over the other's picture: its top was right, gray stripes below. Files grow under
 one lock now; `tests/grow.sh` tries that code with threads, on a PC.
 
+## Sound and films
+
+**Sound** (`media/vs_sound.cc`, `CVsSound` in `app/venetium/media.cpp`): one stream of samples
+for each of Chromium's, in a thread of its own, four parts of 2048 frames ahead. How much was
+heard is what the device says (`Position()`): a film's pictures follow it. The keys at the
+phone's side turn all of it up and down.
+
+**Films** (`media/vs_film_decoder.cc`, `CVsFilm`): H.264 up to level 3.1 goes to the phone's own
+decoder (DevVideo; on an E7 the graphics chip, Broadcom BCM2727) and comes back as planes. Those
+are copied into the picture that viz knows (`shell/vs_film_pixels.h`), go to the chip as three
+textures, and a program there makes the colors and the size. FFmpeg is for what the phone will
+not have. VP9 and AV1 are off, so that sites with several kinds choose H.264.
+
+What that decoder wants, all of it found with `app/test/vsmedia.cpp` on an E7:
+
+- **To know the film's size before it begins**: `GetHeaderInformationL` of the first picture and
+  `ConfigureDecoderL`, after `SetOutputFormatL`. Else it takes 20 MB of the chip's 32 and 1.6 s;
+  so 14 MB for 640x360, and 0.5 s. `-44` is: no room in the chip. Then the page's textures go
+  while it begins (`g_with_room`).
+- **Not to have to put pictures in order**: it loses each picture it should keep back, half of a
+  film with B pictures, and soon stands still. `vs_h264_order.h` writes `num_reorder_frames` 0
+  into the sequence's parameters; the pictures come as they were decoded, all of them, 50 to 56
+  a second for 640x360, and are put in order by their times. `tests/h264.sh`.
+- **Not to be stopped**: after `Stop()` and `Start()` nothing comes. After a seek it just goes on
+  with the next key picture; what is left from before is known by its time.
+- **Another picture after the last**, which else stays inside: the last one again.
+- There is **one** decoder for all films. A film that is to be seen takes it from one that rests,
+  which begins again from its last key picture when it plays.
+
+Two traps that looked like a slow phone:
+
+- **Silence is slow.** A fading sound becomes numbers so small (denormal) that ARM11 leaves them
+  to the kernel: a sound thread took half of the processor, at the highest priority. The threads
+  that count sound treat them as 0 (`PlatformThread::SetName`), and nobody measures loudness.
+- **`shutdown()` of a socketpair** did nothing in `host/kernel`. Chromium ends its sound threads
+  so: the thread of all films waited for ever, then the page. `where` among the commands of
+  `app/venetium/remote.h` writes what every thread waits for; that is how it was found.
+
+**When the program ends** films are closed first (`VsMediaLeave`), each by its own thread: one
+that ends with the decoder open can leave the graphics chip, and with it the phone, standing.
+That holds for a fall too. A thread of its own (`Watch` in `host/symbian/port.cpp`) hears of any
+thread's panic, writes it into the log and ends the others quietly; before, the system said
+"Application closed" of each of forty. The engine's library belongs to the process for that:
+as the first thread's it went with it, and the code from under all the others.
+
+Round corners are cut by the chip too (`Screen::SetRound`): players are mostly within some, and a
+frame with anything the chip cannot do is drawn by the processor whole.
+
+`tests/media.sh` plays films and sound under qemu, with a stand-in that is as particular as the
+phone's decoder; `tests/pages/round.html` is for the phone.
+
 ## Without a phone
 
 ```bash

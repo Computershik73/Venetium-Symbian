@@ -2,6 +2,7 @@
 
 #include "bridge.h"
 #include "chip.h"
+#include "media.h"
 
 #include <apgcli.h>
 #include <f32file.h>
@@ -154,6 +155,7 @@ long CVsBridge::Call(long n, long a, long b, long c, long d, long e, long f)
                 }
             self->Tell(a, b, (const char*)c, d, e, f); return 0;
         }
+    if (n >= VS_APP_sound_open && n <= VS_APP_film_close) return VsMedia(n, a, b, c, d, e);
     return -L_ENOSYS;
     }
 

@@ -250,6 +250,9 @@ TBool VsLogTake(TDes8& aText)
 struct TVsThread { TInt iTid; TUint iId; char iName[16]; TInt64 iUsed; };
 static TVsThread gThreads[256];
 static TInt gPageThread;
+static TBool gWatched;
+static TUint gFirstThread;   // the program's own
+void (*gVsBeforeEnd)();
 static TBool gScrolling;   // (vsk_port_scrolling)
 
 static void ThreadFault(TExcType aType)
@@ -266,13 +269,74 @@ static void ThreadFault(TExcType aType)
     // Not by a panic: the engine's threads fall together, the system says
     // "Application closed" of each, and thirty times its user had to press OK.
     // (A panic of one thread by itself is not told at all.) The log has it.
+    if (gVsBeforeEnd) gVsBeforeEnd();
     RProcess().Kill(1000 + aType);
+    }
+
+// The system says "Application closed" of each thread that ends in a panic, and where a
+// thread's panic is its process's, that is each of the forty: its user had to press OK as
+// often. So no thread is critical, and this one hears of the first that panics, writes down
+// what it was, and ends the others: of those that are killed nothing is said.
+static void EndAfter(RThread& aThread)
+    {
+    const TUint id = aThread.Id();
+    const TExitType how = aThread.ExitType();
+    const TInt reason = aThread.ExitReason();
+    if (how == EExitPanic)
+        {
+        TBuf8<32> what;
+        what.Copy(aThread.ExitCategory().Left(32));
+        const char* name = id == gFirstThread ? "the program's own" : "?";
+        for (TInt i = 0; i < 256; i++) if (gThreads[i].iTid && gThreads[i].iId == id) name = gThreads[i].iName;
+        vsk_logf("\nPANIC %.*s %d in %u, %s\n", what.Length(), what.Ptr(), reason, id, name);
+        if (gVsBeforeEnd) gVsBeforeEnd();
+        }
+    RProcess().Kill(how == EExitPanic ? 2000 + Abs(reason) % 1000 : reason);
+    }
+
+static TInt Watch(TAny*)
+    {
+    const TProcessId own = RProcess().Id();
+    RUndertaker undertaker;
+    RThread first;
+    TRequestStatus ended, status;
+    if (first.Open(TThreadId(gFirstThread)) != KErrNone || undertaker.Create() != KErrNone) return KErrGeneral;
+    first.Logon(ended);
+    for (;;)
+        {
+        TInt handle = 0;
+        undertaker.Logon(status, handle);
+        User::WaitForRequest(ended, status);
+        if (ended != KRequestPending) EndAfter(first);
+        if (status == KRequestPending || !handle) continue;
+        // (Of the whole phone's threads, any that ends.)
+        RThread thread;
+        thread.SetHandle(handle);
+        RProcess process;
+        TBool ours = thread.Process(process) == KErrNone;
+        if (ours) { ours = process.Id() == own; process.Close(); }
+        if (ours && thread.ExitType() == EExitPanic) EndAfter(thread);
+        thread.Close();
+        }
+    }
+
+static void StartWatching()
+    {
+    RThread thread;
+    if (gWatched || thread.Create(_L("vs-watch"), Watch, 0x2000, &User::Allocator(), NULL) != KErrNone) return;
+    gFirstThread = RThread().Id();
+    thread.SetPriority(EPriorityMore);
+    thread.Resume();
+    thread.Close();
+    gWatched = ETrue;
+    User::SetCritical(User::ENotCritical);
     }
 
 void VsThreadBegins(TInt tid)
     {
-    // The engine without one of its threads is of no use, and says so nowhere.
-    User::SetCritical(User::EProcessCritical);
+    // The engine without one of its threads is of no use, and says so nowhere. (The one
+    // that watches ends it then, below.)
+    if (!gWatched) User::SetCritical(User::EProcessCritical);
     User::SetExceptionHandler(ThreadFault, KExceptionAbort | KExceptionFault | KExceptionUserInterrupt | KExceptionFpe | KExceptionKill);
     TVsThread& entry = gThreads[tid & 255];
     entry.iTid = tid;
@@ -280,6 +344,9 @@ void VsThreadBegins(TInt tid)
     entry.iUsed = 0;
     if (tid == 1) strcpy(entry.iName, "main"); else entry.iName[0] = 0;
     }
+
+// (NULL: there is none in this place.)
+const char* VsThreadName(TInt aPlace) { return gThreads[aPlace].iTid ? gThreads[aPlace].iName : NULL; }
 
 static TInt ThreadMain(TAny* argument)
     {
@@ -420,6 +487,7 @@ void vsk_port_exit(int status)
     {
     vsk_logf("the end: %d\n", status);
     if (gVsKeep) { gVsEnded = 1 + status; for (;;) User::After(1000000); }
+    if (gVsBeforeEnd) gVsBeforeEnd();
     if (gLogOpen) gLog.Close();
     RProcess().Kill(status);
     for (;;) User::After(1000000);
@@ -706,6 +774,7 @@ TInt VsPortStart(const TDesC& aHome)
             }
     delete left;
     gLogLock.CreateLocal();
+    StartWatching();
     gRandomLock.CreateLocal();
     // This run's log and the two before it, by the program's name.
     // (By its file: a process is renamed after its window's title.)

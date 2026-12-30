@@ -199,6 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Venetium के इंटरफ़ेस की भाषा, और वेबसाइटों से मांगी जाने वाली भाषा.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Venetium के विज्ञापन ब्लॉकर ने %@ को ब्लॉक कर दिया. मेन्यू में “विज्ञापन ब्लॉक करें” से इसे किसी साइट के लिए बंद किया जा सकता है.";
 "Version" = "वर्शन";
+"Volume: %@" = "आवाज़: %@";
 "Web address" = "वेब पता";
 "What was downloaded is kept, and the download will go on from there." = "जो डाउनलोड हुआ वह सुरक्षित है: डाउनलोड वहीं से आगे चलेगा.";
 "Which disk to download the update to?" = "अपडेट किस डिस्क पर डाउनलोड करें?";

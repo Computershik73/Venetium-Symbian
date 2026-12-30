@@ -109,18 +109,32 @@ void CVsChip::SetWindow(RWindow* aWindow)
 void CVsChip::TakeInterface(const VsUi& aUi)
     {
     if (!iSurface) return;
-    TSize size(aUi.width, aUi.height);
-    if (!iInterface || iInterfaceSize != size)
+    // Only as many rows as are seen: mostly the bar alone, and the chip has little memory.
+    // (|seen| of them and no more are there: what is below has no memory, and the driver
+    // ends a program that points it there.)
+    TInt seen = 0;
+    for (TInt i = 0; i < aUi.count; i++) seen = Max(seen, aUi.parts[i].y + aUi.parts[i].height);
+    seen = Min(seen, aUi.height);
+    const TInt rows = Min((seen + 31) & ~31, aUi.height);
+    if (!rows) return;
+    if (!iInterface || iInterfaceSize.iWidth != aUi.width || iInterfaceSize.iHeight < rows || iInterfaceSize.iHeight > rows * 2)
         {
+        // (Made anew: with all that is in the picture.)
         if (!iInterface) glGenTextures(1, &iInterface);
         glBindTexture(GL_TEXTURE_2D, iInterface);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size.iWidth, size.iHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-        iInterfaceSize = size;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, aUi.width, rows, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        iInterfaceSize = TSize(aUi.width, rows);
+        if (aUi.stride == aUi.width * 4)
+            {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, aUi.width, seen, GL_RGBA, GL_UNSIGNED_BYTE, aUi.pixels);
+            return;
+            }
         }
+    if (aUi.new_width <= 0 || aUi.new_height <= 0) return;
     glBindTexture(GL_TEXTURE_2D, iInterface);
     const TUint8* from = (const TUint8*)aUi.pixels + aUi.y * aUi.stride;
     if (aUi.new_width * 4 == aUi.stride)
@@ -205,8 +219,44 @@ TInt CVsChip::ForEngine(VsGl* aGl)
     F(AttachShader) F(BindAttribLocation) F(BindFramebuffer) F(BindTexture) F(BlendFunc) F(CheckFramebufferStatus) F(Clear) F(ClearColor) F(CompileShader)
     F(CreateProgram) F(CreateShader) F(DeleteTextures) F(Disable) F(DrawArrays) F(Enable) F(EnableVertexAttribArray) F(Finish) F(FramebufferTexture2D)
     F(GenFramebuffers) F(GenTextures) F(GetError) F(GetProgramiv) F(GetUniformLocation) F(LinkProgram) F(ReadPixels) F(Scissor) F(ShaderSource) F(TexImage2D)
-    F(TexParameteri) F(TexSubImage2D) F(Uniform1f) F(Uniform1i) F(Uniform2f) F(Uniform4f) F(UseProgram) F(VertexAttribPointer) F(Viewport)
+    F(TexParameteri) F(TexSubImage2D) F(Uniform1f) F(Uniform1i) F(Uniform2f) F(Uniform4f) F(UseProgram) F(VertexAttribPointer) F(Viewport) F(ActiveTexture)
 #undef F
     vsk_logf("chip: %s\n", (const char*)glGetString(GL_RENDERER));
     return KErrNone;
+    }
+
+void VsHeapTell(const char* aWhen)
+    {
+    RHeap& heap = (RHeap&)User::Heap();
+    TInt largest = 0, free = heap.Available(largest), used = 0, count = heap.AllocSize(used);
+    vsk_logf("the program's heap, %s: %d KB in %d pieces, %d KB free (%d KB in one), of %d KB at most\n", aWhen, used / 1024, count, free / 1024, largest / 1024, heap.MaxLength() / 1024);
+    }
+
+// What the chip has of memory (32 MB on an E7, for all programs), and how much of it is
+// taken: the log is told.
+void VsChipMemory(const char* aWhen)
+    {
+    typedef EGLBoolean (*TQuery)(EGLDisplay, EGLint, EGLint*, EGLint, EGLint*);
+    TQuery query = (TQuery)eglGetProcAddress("eglQueryProfilingDataNOK");
+    EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    EGLint data[256], count = 0;
+    if (!query || !query(display, EGL_PROF_QUERY_GLOBAL_BIT_NOK | EGL_PROF_QUERY_MEMORY_USAGE_BIT_NOK, data, 256, &count)) { vsk_logf("chip's memory: %x\n", eglGetError()); return; }
+    TInt total = 0, used = 0, ours = 0;
+    TUint64 process = 0, self = RProcess().Id().Id();
+    for (TInt i = 0; i + 1 < count;)
+        {
+        switch (data[i])
+            {
+            case EGL_PROF_TOTAL_MEMORY_NOK: total = data[i + 1]; i += 2; break;
+            case EGL_PROF_USED_MEMORY_NOK: used = data[i + 1]; i += 2; break;
+            // (A number of 64 bits is two of these.)
+            case EGL_PROF_PROCESS_ID_NOK: process = MAKE_TUINT64((TUint)data[i + 2], (TUint)data[i + 1]); i += 3; break;
+            case EGL_PROF_PROCESS_USED_PRIVATE_MEMORY_NOK: case EGL_PROF_PROCESS_USED_SHARED_MEMORY_NOK:
+                if (process == self) ours += data[i + 1];
+                else if (data[i + 1] > 500000) vsk_logf("  chip: program %u has %d KB\n", (TUint)process, data[i + 1] / 1024);
+                i += 2; break;
+            default: i++;
+            }
+        }
+    vsk_logf("chip's memory, %s: %d KB of %d KB are taken, ours %d KB\n", aWhen, used / 1024, total / 1024, ours / 1024);
     }

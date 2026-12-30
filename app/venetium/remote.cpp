@@ -1,6 +1,8 @@
 // Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
 
 #include "remote.h"
+#include "chip.h"
+#include "media.h"
 
 #include <aknappui.h>
 #include <coemain.h>
@@ -119,6 +121,7 @@ void CVsRemote::DoL(const TDesC8& aLine)
     if (word == _L8("load")) iBridge.DoText(VS_DO_LOAD, wide);
     else if (word == _L8("text")) iBridge.DoText(VS_DO_TEXT, wide);
     else if (word == _L8("field")) iBridge.DoText(VS_DO_FIELD, wide);
+    else if (word == _L8("chip")) { VsChipMemory("asked"); VsHeapTell("asked"); }
     else if (word == _L8("js")) iBridge.DoText(VS_DO_SCRIPT, wide);
     else if (word == _L8("go")) iBridge.Do(VS_DO_GO, n[0]);
     else if (word == _L8("key")) { iBridge.Do(VS_DO_KEY, n[0], 1); iBridge.Do(VS_DO_KEY, n[0], 0); }
@@ -128,7 +131,17 @@ void CVsRemote::DoL(const TDesC8& aLine)
     else if (word == _L8("enter")) iBridge.Do(VS_DO_EDIT_ENTER);
     else if (word == _L8("quit")) iBridge.Do(VS_DO_QUIT);
     else if (word == _L8("shot")) { OwnShotL(); ShotL(); }
-    else if (word == _L8("state")) { VsThreadTimes(ETrue); VsNetTell(); }
+    else if (word == _L8("state"))
+        {
+        VsThreadTimes(ETrue);
+        VsNetTell();
+        static TInt before;
+        const TInt shown = iView.PicturesShown() - before;
+        before += shown;
+        vsk_logf("  %d pictures shown, which took %d ms\n", shown, iView.DrawTime() / 33);
+        }
+    else if (word == _L8("fall")) User::Panic(_L("asked to"), n[0]);
+    else if (word == _L8("where")) VsTellWhere();
     else if (word == _L8("memory")) { vsk_call(VS_SYS_memory_tell, 0, 0, 0, 0, 0, 0); iBridge.Do(VS_DO_MEMORY); }
     else if (word == _L8("turn")) ((CAknAppUi*)CCoeEnv::Static()->AppUi())->SetOrientationL(n[0] ? CAknAppUiBase::EAppUiOrientationLandscape : CAknAppUiBase::EAppUiOrientationPortrait);
     else if (word == _L8("tap") || word == _L8("hold") || word == _L8("swipe"))

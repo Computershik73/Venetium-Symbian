@@ -1,0 +1,22 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Films and sound</title>
+<style>body{margin:8px;font:14px sans-serif}video{width:100%;background:#000}</style>
+<video id=v src="film.mp4" controls playsinline></video><p id=p></p><video id=m controls playsinline></video>
+<button id=a>sound</button> <button id=play>play</button> <button id=stop>stop</button> <button id=parts>by parts</button> <button id=tell>tell</button>
+<script>
+const say = t => console.log('PAGE ' + t), $ = i => document.getElementById(i);
+say('takes: ' + ['avc1.42E01E', 'avc1.4D401F', 'avc1.64001F', 'avc1.640028', 'vp09.00.10.08', 'av01.0.04M.08'].map(c => c + ' ' + MediaSource.isTypeSupported('video/mp4; codecs="' + c + '"')).join(', '));
+for (const n of ['loadedmetadata', 'canplay', 'playing', 'pause', 'seeked', 'ended', 'error', 'waiting']) for (const e of [v, m]) e.addEventListener(n, () => say(e.id + ' ' + n + ' at ' + e.currentTime.toFixed(2) + (e.error ? ' ' + e.error.message : '')));
+function quality(e) { const q = e.getVideoPlaybackQuality(); return e.id + ' at ' + e.currentTime.toFixed(2) + ', pictures ' + q.totalVideoFrames + ', not shown ' + q.droppedVideoFrames }
+let shown = 0, first = 0; const count = () => { shown++; v.requestVideoFrameCallback(count) }; v.requestVideoFrameCallback(count);
+setInterval(() => { if (!v.paused || !m.paused) $('p').textContent = quality(v.paused ? m : v) + ', drawn ' + shown }, 500);
+// By parts, as sites with players do.
+async function parts() {
+  const s = new MediaSource; m.src = URL.createObjectURL(s); await new Promise(r => s.onsourceopen = r);
+  const b = s.addSourceBuffer('video/mp4; codecs="avc1.4D401E, mp4a.40.2"'), d = await (await fetch('film-parts.mp4')).arrayBuffer();
+  for (let i = 0; i < d.byteLength; i += 100000) { b.appendBuffer(d.slice(i, i + 100000)); await new Promise(r => b.onupdateend = r) }
+  s.endOfStream(); await m.play();
+}
+$('play').onclick = () => v.play(); $('stop').onclick = () => v.pause(); $('parts').onclick = parts;
+$('tell').onclick = () => say(quality(m.currentTime ? m : v) + ', drawn ' + shown);
+$('a').onclick = () => new Audio('sound.mp3').play();
+</script>

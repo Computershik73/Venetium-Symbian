@@ -18,15 +18,21 @@
 #include <baclipb.h>
 #include <txtetext.h>
 
+#include <remconcoreapitarget.h>
+#include <remconcoreapitargetobserver.h>
+#include <remconinterfaceselector.h>
+
 #include "bridge.h"
 #include "chip.h"
+#include "media.h"
+#include "../../host/symbian/port.h"
 #include "remote.h"
 #include "view.h"
 #include "../../host/kernel/vsk.h"
 
 const TUid KUidVenetium = {(TInt32)0xE7A80020};
 
-class CVsAppUi : public CAknAppUi, public MVsBridgeObserver
+class CVsAppUi : public CAknAppUi, public MVsBridgeObserver, public MRemConCoreApiTargetObserver
     {
 public:
     void ConstructL();
@@ -46,6 +52,11 @@ private:
     void VsCopy(const TDesC& aText);
     void VsPageGone() { if (iView) iView->PageGone(); }
     void VsExit() { iEngineDone = ETrue; Exit(); }
+
+    // The keys at the phone's side: how loud it is.
+    void MrccatoCommand(TRemConCoreApiOperationId aWhat, TRemConCoreApiButtonAction aHow);
+    void ListenL();
+    CRemConInterfaceSelector* iKeys;
 
     TBool AskL(TDes& aText, TInt aResource);
     void FieldL(const TVsNews& aNews);
@@ -179,10 +190,14 @@ void CVsAppUi::ConstructL()
         }
     else iRemote = CVsRemote::NewL(*iBridge, *iView);
     iView->TellSize();   // (kept until the engine takes it)
+    TRAPD(keys, ListenL());
+    if (keys != KErrNone) vsk_logf("the volume's keys: %d\n", keys);
     }
 
 CVsAppUi::~CVsAppUi()
     {
+    if (iBridge) VsMediaLeave();
+    delete iKeys;
     delete iLater;
     delete iLeaving;
     delete iRemote;
@@ -190,6 +205,23 @@ CVsAppUi::~CVsAppUi()
     delete iBridge;
     delete iChip;
     delete iWaitingText;
+    }
+
+void CVsAppUi::ListenL()
+    {
+    iKeys = CRemConInterfaceSelector::NewL();
+    CRemConCoreApiTarget::NewL(*iKeys, *this);   // (which is the selector's)
+    iKeys->OpenTargetL();
+    }
+
+void CVsAppUi::MrccatoCommand(TRemConCoreApiOperationId aWhat, TRemConCoreApiButtonAction aHow)
+    {
+    if (aHow == ERemConCoreApiButtonRelease || (aWhat != ERemConCoreApiVolumeUp && aWhat != ERemConCoreApiVolumeDown)) return;
+    VsSetVolume(VsVolume() + (aWhat == ERemConCoreApiVolumeUp ? 1 : -1));
+    vsk_logf("volume: %d\n", VsVolume());
+    TBuf<20> text;
+    text.Format(_L("volume:%d"), VsVolume());
+    if (iBridge && iBridge->Ready()) iBridge->DoText(VS_DO_UI, text);
     }
 
 void CVsAppUi::HandleCommandL(TInt aCommand)
@@ -355,4 +387,11 @@ class CVsApplication : public CAknApplication
     };
 
 LOCAL_C CApaApplication* NewApplication() { return new CVsApplication; }
-GLDEF_C TInt E32Main() { return EikStart::RunApplication(NewApplication); }
+GLDEF_C TInt E32Main()
+    {
+    gVsBeforeEnd = VsMediaLeave;
+    TInt r = EikStart::RunApplication(NewApplication);
+    // (host/symbian/port.cpp took that from this thread: the engine's others end with it.)
+    User::SetCritical(User::EProcessPermanent);
+    return r;
+    }

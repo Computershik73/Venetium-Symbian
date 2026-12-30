@@ -46,4 +46,7 @@ private:
     TInt iRowsSize;
     };
 
+void VsChipMemory(const char* aWhen);
+void VsHeapTell(const char* aWhen);   // the program's own
+
 #endif

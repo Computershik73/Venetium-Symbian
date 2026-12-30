@@ -32,6 +32,7 @@ public:
     // What the browser itself shows, without what other programs lay over it: as
     // CVsChip::Read(). Without a chip: none.
     TBool ReadL(TDes8& aTo);
+    CVsChip* Chip() const { return iChip; }
     void SetMessage(const TDesC& aText);
     void TellSize();
     void FingerL(TInt aPhase, const TPoint& aAt);   // as a finger: 0 down, 1 moves, 2 up (remote.h)

@@ -128,6 +128,9 @@ static void SetDrive(const char* words) {
   Unlock();
 }
 
+static struct { long fd, rate, channels, frames, written; long long began; } g_sounds[16];
+static struct { int width, height, count; volatile int wake; long long times[16]; unsigned char* pixels; } g_film;
+
 static char g_script[65536];
 static void Script(void*) {
   while (g_event < 0) Sleep(20);
@@ -232,6 +235,70 @@ extern "C" long vsrun_app_call(long n, long a, long b, long c, long d, long e, l
     }
     case VS_APP_edit_more: { size_t n = strlen(g_edit); if (n + b < sizeof g_edit) { memcpy(g_edit + n, (const char*)a, b); g_edit[n + b] = 0; } Do(VS_DO_EDITED, 0, 0, 0, 0, g_edit); return 0; }
     case VS_APP_copy: SAY("copied: \"%.*s\"\n", (int)(b > 300 ? 300 : b), (const char*)a); return 0;
+    // Sound: into a file of samples, as fast as it would be heard. (VSRUN_SOUND: its name.)
+    case VS_APP_sound_open: {
+      static int last;
+      const int number = __sync_add_and_fetch(&last, 1);
+      if (number >= 16) return -L_ENOMEM;
+      auto& sound = g_sounds[number];
+      const char* path = getenv("VSRUN_SOUND");
+      char name[300];
+      snprintf(name, sizeof name, "%s%d", path ? path : "", number);
+      sound.fd = path ? vsrun_raw(SYS_open, (long)name, O_WRONLY | O_CREAT | O_TRUNC, 0644, 0, 0, 0) : 0;
+      sound.rate = a; sound.channels = b; sound.frames = c; sound.written = 0; sound.began = Now();
+      SAY("sound %d: %ld Hz, %ld channels, parts of %ld\n", number, a, b, c);
+      return number;
+    }
+    case VS_APP_sound_wait: {
+      auto& sound = g_sounds[a];
+      for (long long until = Now() + b;; Sleep(5)) {
+        long long heard = (Now() - sound.began) * sound.rate / 1000;
+        if (heard > sound.written) { sound.began += (heard - sound.written) * 1000 / sound.rate; heard = sound.written; }  // (it ran dry)
+        if (sound.written - heard <= 3 * sound.frames) return sound.written - heard;
+        if (Now() >= until) return -L_EAGAIN;
+      }
+    }
+    case VS_APP_sound_write:
+      if (g_sounds[a].fd > 0) vsrun_raw(SYS_write, g_sounds[a].fd, b, g_sounds[a].frames * g_sounds[a].channels * 2, 0, 0, 0);
+      g_sounds[a].written += g_sounds[a].frames;
+      return g_sounds[a].frames;
+    case VS_APP_sound_close: SAY("sound %ld: over after %ld frames\n", a, g_sounds[a].written); if (g_sounds[a].fd > 0) vsrun_raw(SYS_close, g_sounds[a].fd, 0, 0, 0, 0, 0); return 0;
+    // Films: a picture for each that is put, by its time, two behind and in order, as
+    // a decoder would give them: gray, with a white bar that goes on. (VSRUN_FILMS=1)
+    case VS_APP_film_open: {
+      if (!getenv("VSRUN_FILMS")) return -L_ENOENT;
+      const VsFilm& film = *(const VsFilm*)a;
+      g_film.width = film.width; g_film.height = film.height; g_film.count = 0; g_film.wake = 0;
+      if (!g_film.pixels) g_film.pixels = (unsigned char*)vsrun_raw(SYS_mmap2, 0, 1920 * 1088 * 3 / 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      SAY("film: %dx%d, profile %d, level %d\n", film.width, film.height, film.profile, film.level);
+      return 1;
+    }
+    case VS_APP_film_put: {
+      const unsigned char* data = (const unsigned char*)b;
+      if (g_film.count >= 6) return 0;
+      if (c < 5 || data[0] || data[1] || (data[2] != 1 && (data[2] || data[3] != 1))) { SAY("film: that is no Annex B\n"); return -L_EINVAL; }
+      long long time = (long long)((unsigned long long)(unsigned)e << 32 | (unsigned)d);
+      // (In the order they are decoded in, as a phone gives them.)
+      g_film.times[g_film.count++] = time;
+      return 1;
+    }
+    case VS_APP_film_get: {
+      // (The last one stays inside until another comes.)
+      if (g_film.count < 2) return 0;
+      VsPicture& picture = *(VsPicture*)b;
+      const int w = g_film.width, h = g_film.height;
+      picture.time_us = g_film.times[0];
+      memmove(g_film.times, g_film.times + 1, --g_film.count * sizeof *g_film.times);
+      memset(g_film.pixels, 90, w * h); memset(g_film.pixels + w * h, 100, w * h / 4); memset(g_film.pixels + w * h * 5 / 4, 160, w * h / 4);
+      const int at = (int)(picture.time_us / 10000 % (w - 20));
+      for (int y = 0; y < h; y++) memset(g_film.pixels + y * w + at, 235, 20);
+      picture.planes[0] = g_film.pixels; picture.planes[1] = g_film.pixels + w * h; picture.planes[2] = picture.planes[1] + w * h / 4;
+      picture.strides[0] = w; picture.strides[1] = picture.strides[2] = w / 2; picture.width = w; picture.height = h;
+      return 1;
+    }
+    case VS_APP_film_wait: for (long long until = Now() + b; Now() < until && !g_film.wake;) Sleep(2); g_film.wake = 0; return 0;
+    case VS_APP_film_wake: g_film.wake = 1; return 0;
+    case VS_APP_film_close: SAY("film: over\n"); return 0;
     case VS_APP_drives: {
       VsDrive* to = (VsDrive*)a;
       int count = 0;

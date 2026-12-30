@@ -199,6 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Limba textelor din Venetium și limba cerută site-urilor.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Blocarea anunțurilor din Venetium a blocat %@. Opțiunea „Blochează anunțurile” din meniu o dezactivează pentru un site.";
 "Version" = "Versiune";
+"Volume: %@" = "Volum: %@";
 "Web address" = "Adresă web";
 "What was downloaded is kept, and the download will go on from there." = "Ce s-a descărcat se păstrează: descărcarea va continua de acolo.";
 "Which disk to download the update to?" = "Pe ce disc se descarcă actualizarea?";

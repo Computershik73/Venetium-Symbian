@@ -13,6 +13,7 @@
 
 TVsAppCall gVsAppCall;
 void VsThreadBegins(TInt aTid);  // port.cpp
+const char* VsThreadName(TInt aPlace);
 
 namespace {
 
@@ -24,10 +25,17 @@ TUint32 gCodeAt, gCodeEnd;
 VsStart gStart;
 TUint32 gStack;
 
+VskThread* gCallers[256];
+
 long Call(long n, long a, long b, long c, long d, long e, long f)
     {
-    if (n >= VS_SYS_APP) return gVsAppCall ? gVsAppCall(n, a, b, c, d, e, f) : -L_ENOSYS;
-    return vsk_call(n, a, b, c, d, e, f);
+    VskThread* self = vsk_self();
+    self->call_sp = (uintptr_t)__builtin_frame_address(0);
+    self->call = n;
+    gCallers[self->tid & 255] = self;
+    long r = n < VS_SYS_APP ? vsk_call(n, a, b, c, d, e, f) : gVsAppCall ? gVsAppCall(n, a, b, c, d, e, f) : -L_ENOSYS;
+    self->call = -1;
+    return r;
     }
 
 extern "C" void vs_enter(const VsStart* start, VsEntry entry, TUint32 sp);
@@ -43,6 +51,29 @@ TInt MainThread(TAny* aEntry)
     }
 
 }  // namespace
+
+// What each thread waits for, and the way there, for tools/where.py: when the engine
+// does not answer. (Of one that runs only that it does.)
+void VsTellWhere()
+    {
+    vsk_logf("\n");
+    for (TInt i = 0; i < 256; i++)
+        {
+        const char* name = VsThreadName(i);
+        VskThread* t = gCallers[i];
+        if (!name || !t) continue;
+        const long call = t->call;
+        const TUint32 sp = t->call_sp;
+        vsk_logf("thread %d, %s, %s %ld\n", i, name, call < 0 ? "runs" : "is in call", call);
+        if (call < 0) continue;
+        const TUint32 slot = sp & ~(VS_STACK_SLOT - 1), end = slot + ((TUint32*)slot)[1];
+        TInt told = 0;
+        vsk_logf("WAY");
+        for (TUint32* p = (TUint32*)sp; (TUint32)p < end && told < 70; p++)
+            if (*p >= gCodeAt && *p < gCodeEnd) { vsk_logf(" %lx", *p - gCodeAt); told++; }
+        vsk_logf("\n");
+        }
+    }
 
 // The kernel has put the registers on the stack, a little above: the exception's
 // number, the address that was wanted, ..., and from the fifth word on r0 to r15.
@@ -80,6 +111,9 @@ TInt VsEngineStart(const TDesC& aDll, const TDesC& aHome, const char* const* aAr
     VsNetInit();
     TUint32 before = User::NTickCount();
     r = gLibrary.Load(aDll);
+    // (The process's, not this thread's: else the engine's code goes when this thread does,
+    // while forty others are in it.)
+    if (r == KErrNone) r = gLibrary.Duplicate(RThread(), EOwnerProcess);
     vsk_logf("engine: loaded in %lu ms: %d\n", User::NTickCount() - before, r);
     if (r != KErrNone) return r;
     const TImageInfo* info = (const TImageInfo*)gLibrary.Lookup(1);

@@ -5,11 +5,19 @@
 #include <string.h>
 
 #include <algorithm>
+#include <string>
 #include <utility>
 
 #include "base/compiler_specific.h"
+#include "base/functional/bind.h"
 #include "base/logging.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/no_destructor.h"
+#include "base/synchronization/waitable_event.h"
+#include "base/task/single_thread_task_runner.h"
+#include "base/time/time.h"
 #include "ui/gfx/geometry/point_f.h"
+#include "venetium_symbian/shell/vs_film_pixels.h"
 
 extern "C" long vs_syscall(long n, long a, long b, long c, long d, long e, long f);
 
@@ -22,12 +30,17 @@ constexpr unsigned kTexture2D = 0x0DE1, kRgba = 0x1908, kByte = 0x1401, kFloat =
                    kFramebuffer = 0x8D40, kColor0 = 0x8CE0, kComplete = 0x8CD5, kColorBit = 0x4000, kBlend = 0x0BE2,
                    kScissorTest = 0x0C11, kOne = 1, kOneMinusAlpha = 0x0303, kMin = 0x2801, kMag = 0x2800,
                    kWrapS = 0x2802, kWrapT = 0x2803, kClamp = 0x812F, kNearest = 0x2600, kLinear = 0x2601,
-                   kFragment = 0x8B30, kVertex = 0x8B31, kLinked = 0x8B82;
+                   kFragment = 0x8B30, kVertex = 0x8B31, kLinked = 0x8B82, kLuminance = 0x1909, kTexture0 = 0x84C0;
 
 // An E7 had room for 82 tiles of 256 KB; the program's own surfaces want some too.
 constexpr size_t kMostFree = 6;
 
 Screen* g_screen = nullptr;
+// The thread that draws.
+scoped_refptr<base::SingleThreadTaskRunner>& Drawing() {
+  static base::NoDestructor<scoped_refptr<base::SingleThreadTaskRunner>> runner;
+  return *runner;
+}
 
 int BytesPerRow(const SkPixmap& pixels) {
   return static_cast<int>(pixels.rowBytes());
@@ -47,6 +60,8 @@ std::unique_ptr<Screen> Screen::Create() {
     return nullptr;
   }
   g_screen = screen.get();
+  Drawing() = base::SingleThreadTaskRunner::GetCurrentDefault();
+  g_with_room = &Screen::WithRoom;
   return screen;
 }
 
@@ -68,41 +83,77 @@ Screen::~Screen() {
   g_screen = nullptr;
 }
 
-unsigned Screen::MakeProgram(const char* fragment) {
+bool Screen::MakeProgram(Program* both, const char* uniforms, const char* color) {
   // The first row of a frame is the first of its texture: y goes down.
   static const char kVertexText[] =
-      "attribute vec2 p; attribute vec2 t; uniform vec2 k; varying mediump vec2 v;"
-      "void main() { gl_Position = vec4(p * k - 1.0, 0.0, 1.0); v = t; }";
-  const unsigned program = gl_.CreateProgram();
-  const char* const texts[] = {kVertexText, fragment};
-  const unsigned kinds[] = {kVertex, kFragment};
-  for (int i = 0; i < 2; ++i) {
-    const unsigned shader = UNSAFE_TODO(gl_.CreateShader(kinds[i]));
-    UNSAFE_TODO(gl_.ShaderSource(shader, 1, &texts[i], nullptr));
-    gl_.CompileShader(shader);
-    gl_.AttachShader(program, shader);
+      "attribute vec2 p; attribute vec2 t; uniform vec2 k; varying vec2 v; varying vec2 q;"
+      "void main() { gl_Position = vec4(p * k - 1.0, 0.0, 1.0); v = t; q = p; }";
+  // How much of a pixel lies within the corners: |box|: its middle and half its size;
+  // |radii|: left top, right top, right bottom, left bottom.
+  static const char kPrecision[] =
+      "\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+      "varying vec2 v; varying vec2 q;";
+  static const char kRound[] =
+      "uniform vec4 box; uniform vec4 radii; float seen() { vec2 d = q - box.xy;"
+      "float a = d.x < 0.0 ? (d.y < 0.0 ? radii.x : radii.w) : (d.y < 0.0 ? radii.y : radii.z);"
+      "vec2 e = abs(d) - box.zw + a; return clamp(0.5 + a - length(max(e, 0.0)) - min(max(e.x, e.y), 0.0), 0.0, 1.0); }";
+  for (int round = 0; round < 2; ++round) {
+    const std::string fragment = std::string(kPrecision) + uniforms + (round ? kRound : "") + "void main() { gl_FragColor = " + color +
+                                 (round ? " * seen()" : "") + "; }";
+    const char* const texts[] = {kVertexText, fragment.c_str()};
+    const unsigned kinds[] = {kVertex, kFragment};
+    Program& program = UNSAFE_TODO(both[round]);
+    program.id = gl_.CreateProgram();
+    for (int i = 0; i < 2; ++i) {
+      const unsigned shader = UNSAFE_TODO(gl_.CreateShader(kinds[i]));
+      UNSAFE_TODO(gl_.ShaderSource(shader, 1, &texts[i], nullptr));
+      gl_.CompileShader(shader);
+      gl_.AttachShader(program.id, shader);
+    }
+    gl_.BindAttribLocation(program.id, 0, "p");
+    gl_.BindAttribLocation(program.id, 1, "t");
+    gl_.LinkProgram(program.id);
+    int good = 0;
+    gl_.GetProgramiv(program.id, kLinked, &good);
+    if (!good) {
+      LOG(ERROR) << "screen: a program for the chip is wrong: " << color << (round ? ", with corners" : "");
+      program.id = 0;
+      return false;
+    }
+    program.scale = gl_.GetUniformLocation(program.id, "k");
+    program.opacity = gl_.GetUniformLocation(program.id, "o");
+    program.color = gl_.GetUniformLocation(program.id, "f");
+    program.light = gl_.GetUniformLocation(program.id, "l");
+    program.colors = gl_.GetUniformLocation(program.id, "c");
+    program.box = gl_.GetUniformLocation(program.id, "box");
+    program.radii = gl_.GetUniformLocation(program.id, "radii");
   }
-  gl_.BindAttribLocation(program, 0, "p");
-  gl_.BindAttribLocation(program, 1, "t");
-  gl_.LinkProgram(program);
-  int good = 0;
-  gl_.GetProgramiv(program, kLinked, &good);
-  return good ? program : 0;
+  return true;
 }
 
 bool Screen::Start() {
   // (Skia's pixels are blue first, the chip has them red first.)
-  copy_ = MakeProgram(
-      "precision mediump float; uniform sampler2D s; uniform float o; varying mediump vec2 v;"
-      "void main() { gl_FragColor = texture2D(s, v).bgra * o; }");
-  plain_ = MakeProgram("precision mediump float; uniform vec4 c; void main() { gl_FragColor = c; }");
-  if (!copy_ || !plain_) {
+  if (!MakeProgram(copy_, "uniform sampler2D s; uniform float o;", "texture2D(s, v).bgra * o") ||
+      !MakeProgram(plain_, "uniform vec4 f;", "f")) {
     return false;
   }
-  copy_scale_ = gl_.GetUniformLocation(copy_, "k");
-  copy_opacity_ = gl_.GetUniformLocation(copy_, "o");
-  plain_scale_ = gl_.GetUniformLocation(plain_, "k");
-  plain_color_ = gl_.GetUniformLocation(plain_, "c");
+  // (|l|: what is dark and how much light a step is; |c|: what the colors add.)
+  if (gl_.ActiveTexture &&
+      MakeProgram(film_,
+                  "uniform sampler2D s, u, w; uniform float o; uniform vec2 l; uniform vec4 c;"
+                  "vec4 film() { float y = (texture2D(s, v).r - l.x) * l.y, b = texture2D(u, v).r - 0.502, r = texture2D(w, v).r - 0.502;"
+                  "return vec4(clamp(vec3(y + c.x * r, y - c.y * b - c.z * r, y + c.w * b), 0.0, 1.0), 1.0) * o; }",
+                  "film()")) {
+    for (const Program& program : film_) {
+      Use(program);
+      gl_.Uniform1i(gl_.GetUniformLocation(program.id, "s"), 0);
+      gl_.Uniform1i(gl_.GetUniformLocation(program.id, "u"), 1);
+      gl_.Uniform1i(gl_.GetUniformLocation(program.id, "w"), 2);
+    }
+    g_film_planes = true;
+  } else {
+    film_[0].id = film_[1].id = 0;
+  }
   gl_.EnableVertexAttribArray(0);
   gl_.EnableVertexAttribArray(1);
   gl_.BlendFunc(kOne, kOneMinusAlpha);
@@ -110,11 +161,50 @@ bool Screen::Start() {
   return gl_.GetError() == 0;
 }
 
-void Screen::Use(unsigned program) {
-  if (program_ != program) {
-    program_ = program;
-    gl_.UseProgram(program);
+void Screen::Use(const Program& program) {
+  if (program_ != program.id) {
+    program_ = program.id;
+    gl_.UseProgram(program.id);
   }
+}
+
+void Screen::Blend(bool blend) {
+  if (blend != blend_) {
+    blend_ = blend;
+    blend ? gl_.Enable(kBlend) : gl_.Disable(kBlend);
+  }
+}
+
+void Screen::SetRound(const gfx::RRectF* round) {
+  round_ = round ? std::optional<gfx::RRectF>(*round) : std::nullopt;
+}
+
+const Screen::Program& Screen::Choose(const Program* both, const gfx::Transform& transform, const gfx::RectF& rect, bool* blend) {
+  const Program& plain = UNSAFE_TODO(both[0]);
+  if (!round_) {
+    Use(plain);
+    return plain;
+  }
+  // (Most of what lies in a round box does not touch its corners.)
+  using Corner = gfx::RRectF::Corner;
+  const gfx::RectF box = round_->rect(), quad = transform.MapRect(rect);
+  const float radii[] = {round_->GetCornerRadii(Corner::kUpperLeft).x(), round_->GetCornerRadii(Corner::kUpperRight).x(),
+                         round_->GetCornerRadii(Corner::kLowerRight).x(), round_->GetCornerRadii(Corner::kLowerLeft).x()};
+  bool touches = false;
+  for (int i = 0; i < 4; ++i) {
+    const float a = UNSAFE_TODO(radii[i]);
+    touches |= a > 0 && quad.Intersects(gfx::RectF(i == 1 || i == 2 ? box.right() - a : box.x(), i >= 2 ? box.bottom() - a : box.y(), a, a));
+  }
+  if (!touches) {
+    Use(plain);
+    return plain;
+  }
+  const Program& round = UNSAFE_TODO(both[1]);
+  Use(round);
+  gl_.Uniform4f(round.box, box.CenterPoint().x(), box.CenterPoint().y(), box.width() / 2, box.height() / 2);
+  gl_.Uniform4f(round.radii, radii[0], radii[1], radii[2], radii[3]);
+  *blend = true;
+  return round;
 }
 
 Screen::Texture Screen::Take(const gfx::Size& size) {
@@ -143,6 +233,49 @@ Screen::Texture Screen::Take(const gfx::Size& size) {
   LOG(ERROR) << "screen: no room for a texture of " << size.ToString() << " beside " << textures_.size();
   gl_.DeleteTextures(1, &texture.id);
   return Texture();
+}
+
+// All that can be had again: it comes back when it is drawn. (Not the frame that is
+// on the screen.)
+void Screen::DropAll() {
+  for (const auto& [key, texture] : textures_) {
+    gl_.DeleteTextures(1, &texture.id);
+  }
+  textures_.clear();
+  for (const Texture& texture : free_) {
+    gl_.DeleteTextures(1, &texture.id);
+  }
+  free_.clear();
+  if (frame_.id) {
+    gl_.DeleteTextures(1, &frame_.id);
+    frame_ = Texture();
+  }
+  for (Film& film : films_) {
+    if (film.ids[0]) {
+      gl_.DeleteTextures(3, film.ids);
+    }
+    film = Film();
+  }
+  gl_.Finish();
+}
+
+// static
+void Screen::WithRoom(void (*open)(void*), void* what) {
+  // (Both of them live until the last of the two threads is done with them.)
+  struct Turn : base::RefCountedThreadSafe<Turn> {
+    base::WaitableEvent gone, done;
+  };
+  auto turn = base::MakeRefCounted<Turn>();
+  Drawing()->PostTask(FROM_HERE, base::BindOnce([](scoped_refptr<Turn> turn) {
+                        if (g_screen) {
+                          g_screen->DropAll();
+                        }
+                        turn->gone.Signal();
+                        turn->done.TimedWait(base::Seconds(6));
+                      }, turn));
+  turn->gone.TimedWait(base::Seconds(6));
+  open(what);
+  turn->done.Signal();
 }
 
 // What is not drawn now comes again when it is.
@@ -199,6 +332,11 @@ Screen::Texture* Screen::Find(uint64_t key, const SkPixmap& pixels) {
 }
 
 void Screen::DoForget(uint64_t key) {
+  for (Film& film : films_) {
+    if (film.key == key) {
+      film.key = 0;
+    }
+  }
   const auto known = textures_.find(key);
   if (known == textures_.end()) {
     return;
@@ -230,11 +368,15 @@ void Screen::Begin(const gfx::Size& size) {
     const unsigned state = gl_.CheckFramebufferStatus(kFramebuffer);
     LOG_IF(ERROR, state != kComplete) << "screen: a frame of " << size.ToString() << " cannot be drawn: " << state;
     gl_.Viewport(0, 0, size.width(), size.height());
-    Use(copy_);
-    gl_.Uniform2f(copy_scale_, 2.f / size.width(), 2.f / size.height());
-    Use(plain_);
-    gl_.Uniform2f(plain_scale_, 2.f / size.width(), 2.f / size.height());
+    for (const Program* both : {copy_, plain_, film_}) {
+      for (int i = 0; i < 2 && both->id; ++i) {
+        const Program& program = UNSAFE_TODO(both[i]);
+        Use(program);
+        gl_.Uniform2f(program.scale, 2.f / size.width(), 2.f / size.height());
+      }
+    }
   }
+  round_.reset();
   SetScissor(nullptr);
 }
 
@@ -268,17 +410,18 @@ void Screen::Quad(const gfx::Transform& transform, const gfx::RectF& rect, const
 }
 
 void Screen::DrawRect(const gfx::Transform& transform, const gfx::RectF& rect, SkColor4f color, bool blend) {
-  Use(plain_);
-  gl_.Uniform4f(plain_color_, color.fR * color.fA, color.fG * color.fA, color.fB * color.fA, color.fA);
-  if (blend != blend_) {
-    blend_ = blend;
-    blend ? gl_.Enable(kBlend) : gl_.Disable(kBlend);
-  }
+  const Program& program = Choose(plain_, transform, rect, &blend);
+  gl_.Uniform4f(program.color, color.fR * color.fA, color.fG * color.fA, color.fB * color.fA, color.fA);
+  Blend(blend);
   Quad(transform, rect, gfx::RectF());
 }
 
 void Screen::DrawPixels(const gfx::Transform& transform, const gfx::RectF& rect, uint64_t key, const SkPixmap& pixels,
                         const gfx::RectF& part, float opacity, bool blend, bool smooth) {
+  if (film_[0].id && AsFilm(pixels)) {
+    DrawFilm(transform, rect, key, pixels, part, opacity, blend);
+    return;
+  }
   Texture* texture = Find(key, pixels);
   if (!texture) {
     return;
@@ -290,15 +433,73 @@ void Screen::DrawPixels(const gfx::Transform& transform, const gfx::RectF& rect,
     gl_.TexParameteri(kTexture2D, kMin, smooth ? kLinear : kNearest);
     gl_.TexParameteri(kTexture2D, kMag, smooth ? kLinear : kNearest);
   }
-  Use(copy_);
-  gl_.Uniform1f(copy_opacity_, opacity);
-  if (blend != blend_) {
-    blend_ = blend;
-    blend ? gl_.Enable(kBlend) : gl_.Disable(kBlend);
-  }
+  const Program& program = Choose(copy_, transform, rect, &blend);
+  gl_.Uniform1f(program.opacity, opacity);
+  Blend(blend);
   gfx::RectF uv = part;
   uv.InvScale(texture->size.width(), texture->size.height());
   Quad(transform, rect, uv);
+}
+
+bool Screen::DrawFilm(const gfx::Transform& transform, const gfx::RectF& rect, uint64_t key, const SkPixmap& pixels,
+                      const gfx::RectF& part, float opacity, bool blend) {
+  const FilmPixels* head = AsFilm(pixels);
+  const gfx::Size size(head->stride, head->height);
+  Film* film = &films_[0];
+  for (Film& one : films_) {
+    if (one.key == key && one.size == size) {
+      film = &one;
+      break;
+    }
+    if (one.used < film->used) {
+      film = &one;
+    }
+  }
+  const base::TimeTicks began = base::TimeTicks::Now();
+  const base::ThreadTicks cpu = base::ThreadTicks::Now();
+  const gfx::Size sizes[3] = {size, gfx::Size(head->stride / 2, (head->height + 1) / 2), gfx::Size(head->stride / 2, (head->height + 1) / 2)};
+  const bool known = film->key == key && film->size == size;
+  for (int i = 2; i >= 0; --i) {
+    UNSAFE_TODO({
+      gl_.ActiveTexture(kTexture0 + i);
+      if (!film->ids[i]) {
+        gl_.GenTextures(1, &film->ids[i]);
+        gl_.BindTexture(kTexture2D, film->ids[i]);
+        gl_.TexParameteri(kTexture2D, kMin, kLinear);
+        gl_.TexParameteri(kTexture2D, kMag, kLinear);
+        gl_.TexParameteri(kTexture2D, kWrapS, kClamp);
+        gl_.TexParameteri(kTexture2D, kWrapT, kClamp);
+      } else {
+        gl_.BindTexture(kTexture2D, film->ids[i]);
+      }
+      if (!known && film->size != size) {
+        gl_.TexImage2D(kTexture2D, 0, kLuminance, sizes[i].width(), sizes[i].height(), 0, kLuminance, kByte, FilmPlane(head, i));
+      } else if (!known) {
+        gl_.TexSubImage2D(kTexture2D, 0, 0, 0, sizes[i].width(), sizes[i].height(), kLuminance, kByte, FilmPlane(head, i));
+      }
+    });
+  }
+  if (!known) {
+    g_film_times.drawn++;
+    g_film_times.drawn_us += static_cast<int>((base::TimeTicks::Now() - began).InMicroseconds());
+    g_film_times.drawn_cpu_us += static_cast<int>((base::ThreadTicks::Now() - cpu).InMicroseconds());
+  }
+  film->key = key;
+  film->size = size;
+  film->used = frame_number_;
+  const Program& program = Choose(film_, transform, rect, &blend);
+  gl_.Uniform1f(program.opacity, opacity);
+  const bool whole = head->kind & 2, hd = head->kind & 1;
+  gl_.Uniform2f(program.light, whole ? 0.f : 0.0627f, whole ? 1.f : 1.164f);
+  const float more = whole ? 1.f : 1.138f;
+  hd ? gl_.Uniform4f(program.colors, 1.575f * more, 0.187f * more, 0.468f * more, 1.856f * more)
+     : gl_.Uniform4f(program.colors, 1.402f * more, 0.344f * more, 0.714f * more, 1.772f * more);
+  Blend(blend);
+  // (|part| is of the picture; the texture is as wide as its rows are long.)
+  gfx::RectF uv = part;
+  uv.InvScale(size.width(), size.height());
+  Quad(transform, rect, uv);
+  return true;
 }
 
 void Screen::Upload(const SkPixmap& frame, const gfx::Rect& damage) {
@@ -311,12 +512,9 @@ void Screen::Upload(const SkPixmap& frame, const gfx::Rect& damage) {
     frame_ = Take(size_);
   }
   Fill(frame_, frame, gfx::Rect(0, part.y(), size_.width(), part.height()));
-  Use(copy_);
-  gl_.Uniform1f(copy_opacity_, 1);
-  if (blend_) {
-    blend_ = false;
-    gl_.Disable(kBlend);
-  }
+  Use(copy_[0]);
+  gl_.Uniform1f(copy_[0].opacity, 1);
+  Blend(false);
   SetScissor(nullptr);
   gfx::RectF uv(part);
   uv.InvScale(size_.width(), size_.height());

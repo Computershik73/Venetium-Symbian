@@ -631,3 +631,39 @@ index b3042828..59d0a9d1 100644
                    || (client && IsUrgentInterface(client->interface_name()))
  #endif
                ? urgent_message_observer_
+diff --git a/base/threading/platform_thread_linux.cc b/base/threading/platform_thread_linux.cc
+index b0dab76f..7c0599c3 100644
+--- a/base/threading/platform_thread_linux.cc
++++ b/base/threading/platform_thread_linux.cc
+@@ -210,6 +210,18 @@ bool PlatformThreadLinux::IsThreadBackgroundedForTest(
+ void PlatformThreadBase::SetName(const std::string& name) {
+   SetNameCommon(name);
+ 
++#if defined(VENETIUM_SYMBIAN)
++  // These count sound, which in silence comes down to numbers so small (denormal)
++  // that ARM11 has the system count them: a hundred times slower. Here they are 0.
++  // (Not in threads with scripts, which have to see them.)
++  if (name == "Media" || name == "AudioOutputDevice" || name == "VsSound") {
++    unsigned mode = 0;
++    __asm__ volatile("vmrs %0, fpscr" : "=r"(mode));
++    mode |= (1u << 24) | (1u << 25);  // flush to zero; one kind of NaN
++    __asm__ volatile("vmsr fpscr, %0" : : "r"(mode));
++  }
++#endif
++
+   // On linux we can get the thread names to show up in the debugger by setting
+   // the process name for the LWP.  We don't want to do this for the main
+   // thread because that would rename the process, causing tools like killall
+diff --git a/services/audio/output_controller.cc b/services/audio/output_controller.cc
+index 7ee20397..80eb4636 100644
+--- a/services/audio/output_controller.cc
++++ b/services/audio/output_controller.cc
+@@ -75,7 +75,7 @@ const char* ErrorTypeToString(
+ }
+ 
+ bool ShouldMonitorAudioLevels() {
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   return false;
+ #else
+   return true;

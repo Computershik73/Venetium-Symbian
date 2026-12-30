@@ -37,6 +37,8 @@ interface of the iOS port: Chrome for iOS as it was on iOS 6.
 - **Certificates** checked with the Chrome Root Store.
 - **Downloads** to the disk one chooses, opened by the phone's own programs; **files of
   the phone's** for pages that ask for one.
+- **Sound and videos**: H.264 is unpacked and drawn by the phone's graphics chip, 20 to
+  25 pictures a second at 640x360 on an E7; the keys at its side are for the volume.
 - **Updates from here**: a newer release is told of at each start, fetched only
   when one says so, to the disk one chooses, compared with its SHA-256, and given
   to the phone's own installer.
@@ -56,7 +58,9 @@ Tabs, history and settings are in `C:\Data\Venetium`, the log is
 
 ## Known problems
 
-- **No sound.** Videos are not a thing to try yet.
+- **Videos**: H.264 up to 720p only, which most sites have; no VP9 or AV1. A player that
+  is a heavy page itself (VK) takes half a minute to begin, and stops now and then for
+  want of memory.
 - **No WebAssembly**, and no passwords are kept (sign-ins are).
 - **Heavy pages take their time**: habr.com some 40 s, and a page has about 130 MB
   before the phone writes memory to its flash.

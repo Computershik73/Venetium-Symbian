@@ -60,6 +60,47 @@ extern "C" {
  * the installer a package. */
 #define VS_APP_open (VS_SYS_APP + 14)
 
+/* Sound: samples of 16 bits, one stream for each number. All calls for a number are
+ * the same thread's: on a phone its own scheduler runs within them. */
+/* (samples a second, channels, frames of a part) -> a number, or an error */
+#define VS_APP_sound_open (VS_SYS_APP + 15)
+/* (number, milliseconds): until there is room for another part. -> how many frames
+ * are yet to be heard; an error: -L_EAGAIN when there was none in that time. */
+#define VS_APP_sound_wait (VS_SYS_APP + 16)
+/* (number, samples, 0..256: how loud): a part. */
+#define VS_APP_sound_write (VS_SYS_APP + 17)
+#define VS_APP_sound_close (VS_SYS_APP + 18)
+
+/* Films: H.264 for the phone's own decoder, a picture at a time (Annex B). All calls
+ * but film_wake are the same thread's, as above. */
+/* (const VsFilm*) -> a number, or an error: there is none, or not for such a film.
+ * Takes up to 3 s. */
+#define VS_APP_film_open (VS_SYS_APP + 19)
+/* (number, data, bytes, time in us: low and high word) -> 1, or 0: no room now. */
+#define VS_APP_film_put (VS_SYS_APP + 20)
+/* (number, VsPicture*) -> 1, or 0: none is ready. Valid until the next call for it. */
+#define VS_APP_film_get (VS_SYS_APP + 21)
+/* (number, milliseconds): until there is room or a picture, or film_wake. */
+#define VS_APP_film_wait (VS_SYS_APP + 22)
+/* (number), from any thread. */
+#define VS_APP_film_wake (VS_SYS_APP + 23)
+#define VS_APP_film_close (VS_SYS_APP + 25)
+
+typedef struct VsFilm {
+  int width, height;
+  int profile; /* 66 baseline, 77 main, 100 high */
+  int level;   /* 30 for 3.0 */
+  /* The first picture (0: not known yet), so that no more memory is taken than it needs. */
+  const void* first;
+  int first_size;
+} VsFilm;
+typedef struct VsPicture {
+  const unsigned char* planes[3]; /* Y, U, V: 4:2:0 */
+  int strides[3];
+  int width, height;
+  long long time_us;
+} VsPicture;
+
 typedef struct VsDrive {
   char letter;       /* 'C' */
   char folder[123];  /* for Venetium's own files, as the engine names them, */
@@ -139,6 +180,7 @@ typedef struct VsGl {
   void (*UseProgram)(unsigned);
   void (*VertexAttribPointer)(unsigned, int, unsigned, unsigned char, int, const void*);
   void (*Viewport)(int, int, int, int);
+  void (*ActiveTexture)(unsigned);
 } VsGl;
 
 typedef struct VsCanvas {

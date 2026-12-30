@@ -199,6 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Мова інтерфейсу Venetium і мова, яку браузер запитує в сайтів.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Блокувальник реклами Venetium заблокував %@. Пункт меню «Блокувати рекламу» вимикає його для сайту.";
 "Version" = "Версія";
+"Volume: %@" = "Гучність: %@";
 "Web address" = "Веб-адреса";
 "What was downloaded is kept, and the download will go on from there." = "Завантажене збережено: завантаження продовжиться з цього місця.";
 "Which disk to download the update to?" = "На який диск завантажити оновлення?";

@@ -3,7 +3,8 @@
 // light stays on and its keys are not locked. Ends when E:\Venetium\remote is
 // gone, or after four hours. A file E:\Venetium\press with "X Y" is a tap there on
 // whatever is in front, such as the system's "Application closed", which takes the
-// screen from the browser until somebody says OK (tools/phone/press.py).
+// screen from the browser until somebody says OK (tools/phone/press.py). With "-CODE MS"
+// it is a key held for so long, by its scan code: 162 and 163 are louder and quieter.
 #include <e32std.h>
 #include <e32base.h>
 #include <f32file.h>
@@ -24,6 +25,17 @@ static void Press(RFs& aFs, RWsSession& aWs)
     lex.SkipSpace();
     if (lex.Val(y) != KErrNone) return;
     TRawEvent e;
+    if (x < 0)
+        {
+        e.Set(TRawEvent::EKeyDown, -x);
+        aWs.SimulateRawEvent(e);
+        aWs.Flush();
+        User::After(Max(50, y) * 1000);
+        e.Set(TRawEvent::EKeyUp, -x);
+        aWs.SimulateRawEvent(e);
+        aWs.Flush();
+        return;
+        }
     e.Set(TRawEvent::EButton1Down, x, y);
     aWs.SimulateRawEvent(e);
     aWs.Flush();

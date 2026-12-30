@@ -137,6 +137,9 @@ struct VskThread {
   uintptr_t sp;
   int* clear_tid;
   void* native; /* the port's */
+  /* the call it is in (-1: none), and where its stack was then */
+  long call;
+  uintptr_t call_sp;
   uintptr_t native_sp;
 };
 

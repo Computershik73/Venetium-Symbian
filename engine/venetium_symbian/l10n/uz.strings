@@ -199,6 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Venetium interfeysi tili va saytlardan so‘raladigan til.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Venetium reklama blokeri %@ manzilini blokladi. Menyudagi «Reklamani bloklash» uni sayt uchun o‘chiradi.";
 "Version" = "Versiya";
+"Volume: %@" = "Ovoz balandligi: %@";
 "Web address" = "Veb-manzil";
 "What was downloaded is kept, and the download will go on from there." = "Yuklangani saqlandi: yuklash o‘sha joydan davom etadi.";
 "Which disk to download the update to?" = "Yangilanish qaysi diskka yuklansin?";
