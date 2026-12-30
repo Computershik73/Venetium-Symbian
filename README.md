@@ -1,5 +1,8 @@
 # Venetium-Symbian
 
+**Author of the Symbian port: [Computershik](https://github.com/Computershik73)** ·
+Telegram channel: **[@cmplog](https://t.me/cmplog)**
+
 **Venetium for Symbian Belle and Anna**: Chromium 150 (Blink and V8, not the
 system's WebKit) for Nokia phones with Symbian^3 — a browser of today on phones
 of 2010 to 2012. It is [Venetium](https://github.com/hamed7ir/venetium)
@@ -11,7 +14,9 @@ interface of the iOS port: Chrome for iOS as it was on iOS 6.
 > **Status: early.** It has run on one phone so far, a Nokia E7 (Symbian Belle
 > Refresh, 256 MB of memory, one ARMv6 core). There Wikipedia, habr.com, 4pda.to,
 > ixbt.com, Hacker News and today's reddit.com open and scroll. Symbian Anna and
-> other phones have not been tried: how it does on yours is worth telling.
+> other phones have not been tried: how it does on yours is worth telling, in the
+> [Telegram channel](https://t.me/cmplog) or in the
+> [issues](https://github.com/Computershik73/Venetium-Symbian/issues).
 
 ![Venetium on a Nokia E7: the new tab page, reddit.com, Wikipedia, the address bar, the tabs, the menu, a link's menu, typing into a page, the settings, the black theme](docs/screenshots.png)
 
@@ -68,7 +73,17 @@ for Symbian. `tests/` runs engine and interface without a phone, under
 
 [docs/PORTING-SYMBIAN.md](docs/PORTING-SYMBIAN.md) tells how it works and why.
 
+## Author and credits
+
+**Venetium for Symbian is made by Computershik**: the port of the engine, the program
+around it and the interface on Symbian. News of it and of the ports to iOS and Windows 10
+Mobile: [Telegram channel @cmplog](https://t.me/cmplog).
+
+It is built on [Venetium](https://github.com/hamed7ir/venetium) by hamed7ir, Chromium for
+Windows 10 on 32-bit ARM; Chromium by The Chromium Authors; musl by Rich Felker and
+others; EasyList and EasyPrivacy by their authors.
+
 ## License
 
-[GPL-3.0](LICENSE). Chromium is under its own licenses. Venetium for Windows
-tablets, on which all of this is built, is hamed7ir's.
+[GPL-3.0](LICENSE). The patches in `patches/` change Chromium's and musl's files, and
+like them are under their licenses.
