@@ -1,7 +1,9 @@
 # Venetium-Symbian
 
 **Author of the Symbian port: [Computershik](https://github.com/Computershik73)** ·
-Telegram channel: **[@cmplog](https://t.me/cmplog)**
+Telegram channel: **[@cmplog](https://t.me/cmplog)** ·
+[4PDA](https://4pda.to/forum/index.php?showuser=4458524) ·
+[Support the project](https://pay.cloudtips.ru/p/83821e32)
 
 **Venetium for Symbian Belle and Anna**: Chromium 150 (Blink and V8, not the
 system's WebKit) for Nokia phones with Symbian^3 — a browser of today on phones
@@ -77,7 +79,12 @@ for Symbian. `tests/` runs engine and interface without a phone, under
 
 **Venetium for Symbian is made by Computershik**: the port of the engine, the program
 around it and the interface on Symbian. News of it and of the ports to iOS and Windows 10
-Mobile: [Telegram channel @cmplog](https://t.me/cmplog).
+Mobile are in the Telegram channel.
+
+- [Telegram channel @cmplog](https://t.me/cmplog)
+- [Profile on 4PDA](https://4pda.to/forum/index.php?showuser=4458524)
+- [Support the project](https://pay.cloudtips.ru/p/83821e32) (within the CIS for now; from elsewhere, send a message to
+  the Telegram channel)
 
 It is built on [Venetium](https://github.com/hamed7ir/venetium) by hamed7ir, Chromium for
 Windows 10 on 32-bit ARM; Chromium by The Chromium Authors; musl by Rich Felker and
