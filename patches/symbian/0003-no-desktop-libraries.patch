@@ -1,0 +1,45 @@
+diff --git a/content/gpu/BUILD.gn b/content/gpu/BUILD.gn
+index 10eadef3..b1694dce 100644
+--- a/content/gpu/BUILD.gn
++++ b/content/gpu/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/cast.gni")
+ import("//build/config/ui.gni")
+ import("//gpu/vulkan/features.gni")
+@@ -128,8 +129,8 @@ target(link_target_type, "gpu_sources") {
+   }
+ 
+   # Use DRI on desktop Linux builds.
+-  if (current_cpu != "s390x" && current_cpu != "ppc64" && is_linux &&
+-      !is_castos) {
++  if (!is_venetium_symbian && (current_cpu != "s390x" && current_cpu != "ppc64" && is_linux &&
++      !is_castos)) {
+     configs += [ "//build/config/linux/dri" ]
+   }
+ }
+diff --git a/media/gpu/sandbox/BUILD.gn b/media/gpu/sandbox/BUILD.gn
+index 7987b932..915e5f0f 100644
+--- a/media/gpu/sandbox/BUILD.gn
++++ b/media/gpu/sandbox/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//media/gpu/args.gni")
+ 
+ source_set("sandbox") {
+@@ -28,6 +29,8 @@ source_set("sandbox") {
+   if (current_cpu != "s390x" && current_cpu != "ppc64" && is_linux &&
+       !is_castos) {
+     # For DRI_DRIVER_DIR.
+-    configs += [ "//build/config/linux/dri" ]
++    if (!is_venetium_symbian) {
++      configs += [ "//build/config/linux/dri" ]
++    }
+   }
+ }

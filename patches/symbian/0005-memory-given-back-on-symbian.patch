@@ -1,0 +1,102 @@
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/page_allocator_internals_posix.h b/base/allocator/partition_allocator/src/partition_alloc/page_allocator_internals_posix.h
+index 155070dd..cfb7e3bb 100644
+--- a/base/allocator/partition_allocator/src/partition_alloc/page_allocator_internals_posix.h
++++ b/base/allocator/partition_allocator/src/partition_alloc/page_allocator_internals_posix.h
+@@ -42,6 +42,12 @@
+ #define MAP_ANONYMOUS MAP_ANON
+ #endif
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include <vs_host.h>
++extern "C" long vs_syscall(long n, long a, long b, long c, long d, long e,
++                           long f);
++#endif
++
+ namespace partition_alloc::internal {
+ 
+ #if defined(LINUX_NAME_REGION)
+@@ -240,6 +246,13 @@ void DecommitSystemPagesInternal(
+     uintptr_t address,
+     size_t length,
+     PageAccessibilityDisposition accessibility_disposition) {
++#if defined(VENETIUM_SYMBIAN)
++  // There is such a concept: the phone gets this memory back now, and nothing
++  // comes at a touch, so whoever wants it again recommits it.
++  PA_PCHECK(0 == vs_syscall(VS_SYS_decommit, static_cast<long>(address),
++                            static_cast<long>(length), 0, 0, 0, 0));
++  return;
++#else
+   // In POSIX, there is no decommit concept. Discarding is an effective way of
+   // implementing the Windows semantics where the OS is allowed to not swap the
+   // pages in the region.
+@@ -278,6 +291,7 @@ void DecommitSystemPagesInternal(
+                          PageAccessibilityConfiguration(
+                              PageAccessibilityConfiguration::kInaccessible));
+   }
++#endif  // defined(VENETIUM_SYMBIAN)
+ }
+ 
+ bool DecommitAndZeroSystemPagesInternal(uintptr_t address,
+@@ -320,8 +334,12 @@ void RecommitSystemPagesInternal(
+   // On POSIX systems, the caller needs to simply read the memory to recommit
+   // it. However, if decommit changed the permissions, recommit has to change
+   // them back.
++#if defined(VENETIUM_SYMBIAN)
++  {
++#else
+   if (accessibility_disposition ==
+       PageAccessibilityDisposition::kRequireUpdate) {
++#endif
+     SetSystemPagesAccess(address, length, accessibility);
+   }
+ 
+@@ -340,8 +358,12 @@ bool TryRecommitSystemPagesInternal(
+   // On POSIX systems, the caller needs to simply read the memory to recommit
+   // it. However, if decommit changed the permissions, recommit has to change
+   // them back.
++#if defined(VENETIUM_SYMBIAN)
++  {
++#else
+   if (accessibility_disposition ==
+       PageAccessibilityDisposition::kRequireUpdate) {
++#endif
+     bool ok = TrySetSystemPagesAccess(address, length, accessibility);
+     if (!ok) {
+       return false;
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_partition_alloc.cc b/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_partition_alloc.cc
+index 38b81214..4dd83a2c 100644
+--- a/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_partition_alloc.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_partition_alloc.cc
+@@ -1168,7 +1168,7 @@ SHIM_ALWAYS_EXPORT int mallopt(int cmd, int value) __THROW {
+ 
+ #endif  // !PA_BUILDFLAG(IS_APPLE) && !PA_BUILDFLAG(IS_ANDROID)
+ 
+-#if PA_BUILDFLAG(IS_LINUX) || PA_BUILDFLAG(IS_CHROMEOS)
++#if (PA_BUILDFLAG(IS_LINUX) || PA_BUILDFLAG(IS_CHROMEOS)) && defined(__GLIBC__)
+ SHIM_ALWAYS_EXPORT struct mallinfo mallinfo(void) __THROW {
+   partition_alloc::SimplePartitionStatsDumper allocator_dumper;
+   // TODO(crbug.com/477186304): Dump stats for all alloc tokens, by accumulating
+diff --git a/base/allocator/partition_alloc_support.cc b/base/allocator/partition_alloc_support.cc
+index 82e83897..2cde3232 100644
+--- a/base/allocator/partition_alloc_support.cc
++++ b/base/allocator/partition_alloc_support.cc
+@@ -119,7 +119,8 @@ BootloaderOverride GetBootloaderOverride() {
+ // Avoid running periodic purging or reclaim for the first minute after the
+ // first attempt. This is based on the insight that processes often don't live
+ // paste this minute.
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+ // Venetium for iOS: its one process does, and in the first minute it opens the
+ // pages it was left with, when the device has the least memory to spare.
+ constexpr base::TimeDelta kFirstPAPurgeOrReclaimDelay = base::Seconds(8);
+@@ -1449,7 +1450,8 @@ void PartitionAllocSupport::ReconfigureAfterTaskRunnerInit(
+     ::partition_alloc::ThreadCache::SetThreadCacheMultiplier(
+         ::partition_alloc::ThreadCache::kDefaultMultiplier / 2.);
+   }
+-#elif BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#elif (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // Venetium for iOS: the same on the devices with 512 MB or less, whose one
+   // process has the threads of them all, a cache each.
+   if (SysInfo::IsLowEndDevice()) {

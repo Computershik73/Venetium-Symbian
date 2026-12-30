@@ -1,0 +1,52 @@
+# Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
+#
+# The Venetium engine for Symbian phones: Chromium's content layer in one
+# process, as one image that a program of the phone's loads (libc/, host/). This
+# directory is Venetium-symbian/engine/venetium_symbian, linked into the
+# Chromium tree; tools/gen.sh roots the build here.
+
+group("venetium_symbian") {
+  testonly = true
+  deps = [
+    ":venetium_engine",
+    "//v8:d8",
+  ]
+}
+
+# The files that are read at the start, within the image.
+source_set("data") {
+  testonly = true
+  sources = [ "shell/vs_data.S" ]
+  include_dirs = [
+    ".",
+    root_build_dir,
+  ]
+  inputs = [
+    "filters/filters.indexed",  # tools/gen.sh
+    "$root_build_dir/icudtl.dat",
+    "$root_build_dir/snapshot_blob.bin",
+    "$root_build_dir/content_shell.pak",
+  ]
+  deps = [
+    "//content/shell:pak",
+    "//third_party/icu:icudata",
+    "//v8:run_mksnapshot_default",
+  ]
+}
+
+executable("venetium_engine") {
+  testonly = true
+  sources = [
+    "shell/vs_app.h",
+    "shell/vs_main.cc",
+  ]
+  deps = [
+    ":data",
+    "//content/public/app",
+    "//content/public/common",
+    "//content/shell:content_shell_app",
+    "//content/shell:content_shell_lib",
+    "//content/shell:pak",
+    "//third_party/icu:icudata",
+  ]
+}

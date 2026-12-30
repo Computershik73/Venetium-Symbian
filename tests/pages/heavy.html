@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
+     The work that heavy sites give a page's thread, each kind timed by itself:
+     "PAGE heavy KIND: MS". For comparing two builds of the engine (tests/heavy.sh). -->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+.card{margin:8px;padding:8px;border:1px solid #ccc;border-radius:6px;display:flex;flex-wrap:wrap}
+.card .t{font-weight:bold;flex:1 1 60%} .card .m{color:#777;font-size:12px} .card p{flex:1 1 100%;line-height:1.4}
+.on .card:nth-child(odd) .t{color:#036} .on .card p{padding-left:4px} .card>.m:last-child{margin-left:auto}
+</style>
+<div id="root"></div>
+<script>
+const root = document.getElementById('root'), words = 'новости погода город браузер телефон the quick brown fox jumps over lazy страница лента статья автор 2026'.split(' ');
+let s = 1; const rnd = n => (s = (s * 48271) % 2147483647) % n;
+const text = n => { let r = ''; for (let i = 0; i < n; i++) r += words[rnd(words.length)] + ' '; return r; };
+const kinds = {
+  script() { // objects, closures, maps, strings: a framework's kind of code
+    let sum = 0;
+    for (let k = 0; k < 30; k++) {
+      const items = Array.from({length: 400}, (_, i) => ({id: i, title: text(3), tags: [i % 7, i % 3], n: rnd(1000)}));
+      const by = new Map(); for (const it of items) { const l = by.get(it.tags[0]) || []; l.push({...it, seen: true}); by.set(it.tags[0], l); }
+      items.sort((a, b) => a.n - b.n || a.id - b.id);
+      sum += JSON.parse(JSON.stringify([...by.values()])).flat().filter(x => /фокс|fox|лента/.test(x.title)).length;
+    }
+    return sum;
+  },
+  parse() { let h = ''; for (let i = 0; i < 350; i++) h += `<div class="card" data-i="${i}"><span class="t">${text(5)}</span><span class="m">${i} мин</span><p>${text(28)}</p><span class="m">${text(2)}</span></div>`; root.innerHTML = h; return root.children.length; },
+  layout() { let h = 0; for (let i = 0; i < 2; i++) { root.style.display = 'none'; h += root.offsetHeight; root.style.display = ''; h += root.offsetHeight > 0; } return h; }, // all of it anew
+  style() { let h = 0; for (let i = 0; i < 6; i++) { root.classList.toggle('on'); h += root.offsetHeight > 0; } return h; },
+  dom() { let n = 0; for (const c of root.children) { const b = document.createElement('b'); b.textContent = c.dataset.i; c.insertBefore(b, c.firstChild); if (n++ % 25 == 0) n += c.offsetTop > 1e9; } return root.offsetHeight > 0; },
+};
+addEventListener('load', async () => {
+  for (const k in kinds) {
+    await new Promise(r => setTimeout(r, 300));
+    const t = performance.now(), v = kinds[k]();
+    console.log(`PAGE heavy ${k}: ${(performance.now() - t).toFixed(0)} (${v})`);
+  }
+  await new Promise(r => setTimeout(r, 300)); console.log('PAGE heavy end');
+});
+</script>

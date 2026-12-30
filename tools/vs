@@ -1,0 +1,28 @@
+#!/bin/bash
+# Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
+# Runs a command where ~/vs/src is the Chromium tree with this port's changes:
+# an overlay over the tree of Venetium-iOS, which stays as it is. No root is
+# needed; the mount lives in a namespace of its own, held by one process.
+#
+#   tools/vs COMMAND [ARGUMENTS...]
+set -e
+source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
+mkdir -p "$VS_WORK"/{ov/upper,ov/work,src}
+hold="$VS_WORK/ov/holder.pid"
+exec 9> "$VS_WORK/ov/lock"
+flock 9
+pid="$(cat "$hold" 2>/dev/null || true)"
+if [ -z "$pid" ] || ! grep -qa vs-overlay-holder "/proc/$pid/cmdline" 2>/dev/null; then
+  rm -f "$hold"
+  setsid unshare -Urm bash -c '
+    mount -t overlay overlay -o "lowerdir=$1,upperdir=$2/ov/upper,workdir=$2/ov/work,userxattr" "$2/src" || exit 1
+    echo $$ > "$2/ov/holder.pid"
+    while :; do sleep 86400; done' vs-overlay-holder "$VS_BASE_SRC" "$VS_WORK" \
+    < /dev/null > "$VS_WORK/ov/holder.log" 2>&1 9>&- &
+  for _ in $(seq 50); do [ -s "$hold" ] && break; sleep 0.1; done
+  [ -s "$hold" ] || { cat "$VS_WORK/ov/holder.log" >&2; exit 1; }
+  pid="$(cat "$hold")"
+fi
+flock -u 9
+exec 9>&-
+exec nsenter -t "$pid" -U -m --preserve-credentials --wd="$PWD" "$@"

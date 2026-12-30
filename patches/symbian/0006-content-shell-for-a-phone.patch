@@ -1,0 +1,776 @@
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index accb1295..6d1dd21b 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/cast.gni")
+ import("//build/config/ozone.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+@@ -603,10 +604,16 @@ static_library("content_shell_lib") {
+         "//ui/wm:test_support",
+       ]
+     } else {
+-      sources += [
+-        "browser/shell_platform_delegate_aura.cc",
+-        "browser/shell_web_contents_view_delegate_aura.cc",
+-      ]
++      sources += [ "browser/shell_web_contents_view_delegate_aura.cc" ]
++      if (is_venetium_symbian) {
++        # Tabs in one window, for a program of the phone's around it.
++        sources += [
++          "//venetium_symbian/shell/vs_app.h",
++          "//venetium_symbian/shell/vs_platform_delegate.cc",
++        ]
++      } else {
++        sources += [ "browser/shell_platform_delegate_aura.cc" ]
++      }
+     }
+   } else {
+     sources -= [
+diff --git a/content/shell/browser/shell_content_browser_client.cc b/content/shell/browser/shell_content_browser_client.cc
+index 75485f15..600a40a2 100644
+--- a/content/shell/browser/shell_content_browser_client.cc
++++ b/content/shell/browser/shell_content_browser_client.cc
+@@ -601,6 +601,25 @@ void ShellContentBrowserClient::OverrideWebPreferences(
+   // Venetium for iOS: JavaScript and images as its settings have them.
+   venetium::OverrideWebPreferences(prefs);
+ #endif
++#if defined(VENETIUM_SYMBIAN)
++  // A phone's page: as wide as its viewport tag says, zoomed with two fingers.
++  prefs->viewport_enabled = true;
++  prefs->viewport_meta_enabled = true;
++  prefs->shrinks_viewport_contents_to_fit = true;
++  prefs->viewport_style = blink::mojom::ViewportStyle::kMobile;
++  prefs->main_frame_resizes_are_orientation_changes = true;
++  prefs->text_autosizing_enabled = true;
++  prefs->double_tap_to_zoom_enabled = true;
++  prefs->default_minimum_page_scale_factor = 0.25f;
++  prefs->default_maximum_page_scale_factor = 5.f;
++  prefs->touch_event_feature_detection_enabled = true;
++  prefs->available_pointer_types = static_cast<int>(ui::POINTER_TYPE_COARSE);
++  prefs->primary_pointer_type = blink::mojom::PointerType::kPointerCoarseType;
++  prefs->available_hover_types = static_cast<int>(ui::HOVER_TYPE_NONE);
++  prefs->primary_hover_type = blink::mojom::HoverType::kHoverNone;
++  prefs->smooth_scroll_for_find_enabled = false;
++  prefs->number_of_cpu_cores = 1;
++#endif
+ }
+ 
+ std::unique_ptr<content::DevToolsManagerDelegate>
+@@ -786,6 +805,12 @@ std::string ShellContentBrowserClient::GetUserAgent() {
+ 
+ #if defined(VENETIUM_IOS_UI)
+   return venetium::UserAgent();
++#elif defined(VENETIUM_SYMBIAN)
++  // Chrome's on a phone: sites send their pages for phones.
++  return base::StringPrintf(
++      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like "
++      "Gecko) Chrome/%s.0.0.0 Mobile Safari/537.36",
++      CONTENT_SHELL_MAJOR_VERSION);
+ #else
+   std::string product =
+       base::StringPrintf("Chrome/%s.0.0.0", CONTENT_SHELL_MAJOR_VERSION);
+@@ -803,6 +828,18 @@ std::string ShellContentBrowserClient::GetUserAgent() {
+ blink::UserAgentMetadata ShellContentBrowserClient::GetUserAgentMetadata() {
+ #if defined(VENETIUM_IOS_UI)
+   return venetium::UserAgentMetadata(GetUserAgent());
++#elif defined(VENETIUM_SYMBIAN)
++  blink::UserAgentMetadata metadata;
++  metadata.brand_version_list.emplace_back("Chromium",
++                                           CONTENT_SHELL_MAJOR_VERSION);
++  metadata.brand_full_version_list.emplace_back("Chromium",
++                                                CONTENT_SHELL_VERSION);
++  metadata.full_version = CONTENT_SHELL_VERSION;
++  metadata.platform = "Android";
++  metadata.platform_version = "10.0.0";
++  metadata.mobile = true;
++  metadata.form_factors = {"Mobile"};
++  return metadata;
+ #else
+   return GetShellUserAgentMetadata();
+ #endif
+diff --git a/ui/ozone/platform/headless/headless_surface_factory.cc b/ui/ozone/platform/headless/headless_surface_factory.cc
+index cf1911b0..a0a10265 100644
+--- a/ui/ozone/platform/headless/headless_surface_factory.cc
++++ b/ui/ozone/platform/headless/headless_surface_factory.cc
+@@ -39,6 +39,12 @@
+ #include "ui/ozone/platform/headless/vulkan_implementation_headless.h"
+ #endif
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_app.h"
++extern "C" long vs_syscall(long n, long a, long b, long c, long d, long e,
++                           long f);
++#endif
++
+ namespace ui {
+ 
+ namespace {
+@@ -68,6 +74,36 @@ void WriteDataToFile(const base::FilePath& location, const SkBitmap& bitmap) {
+   }
+ }
+ 
++#if defined(VENETIUM_SYMBIAN)
++// The page on the phone's screen: drawn straight into memory of the program
++// around the engine (venetium_symbian/shell/vs_app.h), which puts it there.
++class HostSurface : public SurfaceOzoneCanvas {
++ public:
++  void ResizeCanvas(const gfx::Size& viewport_size, float scale) override {
++    VsCanvas canvas = {viewport_size.width(), viewport_size.height(), nullptr,
++                       0};
++    vs_syscall(VS_APP_canvas, reinterpret_cast<long>(&canvas), 0, 0, 0, 0, 0);
++    const SkImageInfo info =
++        SkImageInfo::MakeN32Premul(canvas.width, canvas.height);
++    SkSurfaceProps props = skia::LegacyDisplayGlobals::GetSkSurfaceProps();
++    surface_ = canvas.pixels ? SkSurfaces::WrapPixels(info, canvas.pixels,
++                                                      canvas.stride, &props)
++                             : SkSurfaces::Raster(info, &props);
++  }
++  SkCanvas* GetCanvas() override { return surface_->getCanvas(); }
++  void PresentCanvas(const gfx::Rect& damage) override {
++    vs_syscall(VS_APP_present, damage.x(), damage.y(), damage.width(),
++               damage.height(), 0, 0);
++  }
++  std::unique_ptr<gfx::VSyncProvider> CreateVSyncProvider() override {
++    return nullptr;
++  }
++
++ private:
++  sk_sp<SkSurface> surface_;
++};
++#endif  // defined(VENETIUM_SYMBIAN)
++
+ // TODO(altimin): Find a proper way to capture rendering output.
+ class FileSurface : public SurfaceOzoneCanvas {
+  public:
+@@ -252,7 +288,12 @@ GLOzone* HeadlessSurfaceFactory::GetGLOzone(
+ 
+ std::unique_ptr<SurfaceOzoneCanvas>
+ HeadlessSurfaceFactory::CreateCanvasForWidget(gfx::AcceleratedWidget widget) {
++  
++#if defined(VENETIUM_SYMBIAN)
++  return std::make_unique<HostSurface>();
++#else
+   return std::make_unique<FileSurface>(GetPathForWidget(base_path_, widget));
++#endif
+ }
+ 
+ scoped_refptr<gfx::NativePixmap> HeadlessSurfaceFactory::CreateNativePixmap(
+diff --git a/content/shell/app/shell_main_delegate.cc b/content/shell/app/shell_main_delegate.cc
+index 919e9370..507f2d33 100644
+--- a/content/shell/app/shell_main_delegate.cc
++++ b/content/shell/app/shell_main_delegate.cc
+@@ -201,6 +201,11 @@ void InitLogging(const base::CommandLine& command_line) {
+ 
+ }  // namespace
+ 
++#if defined(VENETIUM_SYMBIAN)
++extern "C" __attribute__((weak)) const uint8_t vs_resources[];
++extern "C" __attribute__((weak)) const uint8_t vs_resources_end[];
++#endif
++
+ namespace content {
+ 
+ ShellMainDelegate::ShellMainDelegate(bool is_content_browsertests)
+@@ -413,6 +418,16 @@ void ShellMainDelegate::InitializeResourceBundle() {
+       std::move(android_pak_file), pak_region, ui::k100Percent);
+ #elif BUILDFLAG(IS_APPLE)
+   ui::ResourceBundle::InitSharedInstanceWithPakPath(GetResourcesPakFilePath());
++#elif defined(VENETIUM_SYMBIAN)
++  // Within the engine's image (venetium_symbian/shell/vs_data.S).
++  ui::ResourceBundle::InitSharedInstanceWithBuffer(
++      UNSAFE_BUFFERS(base::span<const uint8_t>(
++          vs_resources, static_cast<size_t>(vs_resources_end - vs_resources))),
++      ui::kScaleFactorNone);
++  ui::ResourceBundle::GetSharedInstance().AddDataPackFromBuffer(
++      UNSAFE_BUFFERS(base::span<const uint8_t>(
++          vs_resources, static_cast<size_t>(vs_resources_end - vs_resources))),
++      ui::k100Percent);
+ #else
+   base::FilePath pak_file;
+   bool r = base::PathService::Get(base::DIR_ASSETS, &pak_file);
+diff --git a/gin/v8_initializer.cc b/gin/v8_initializer.cc
+index 51541622..9dcea24a 100644
+--- a/gin/v8_initializer.cc
++++ b/gin/v8_initializer.cc
+@@ -54,6 +54,11 @@
+ #endif
+ #endif  // V8_USE_EXTERNAL_STARTUP_DATA
+ 
++#if defined(VENETIUM_SYMBIAN)
++extern "C" __attribute__((weak)) const uint8_t vs_v8_snapshot[];
++extern "C" __attribute__((weak)) const uint8_t vs_v8_snapshot_end[];
++#endif
++
+ namespace gin {
+ 
+ namespace {
+@@ -77,6 +82,12 @@ bool GenerateEntropy(unsigned char* buffer, size_t amount) {
+ 
+ void GetMappedFileData(base::MemoryMappedFile* mapped_file,
+                        v8::StartupData* data) {
++#if defined(VENETIUM_SYMBIAN)
++  // Within the engine's image (venetium_symbian/shell/vs_data.S).
++  data->data = reinterpret_cast<const char*>(vs_v8_snapshot);
++  data->raw_size = static_cast<int>(vs_v8_snapshot_end - vs_v8_snapshot);
++  return;
++#endif
+   if (mapped_file) {
+     data->data = reinterpret_cast<const char*>(mapped_file->data());
+     data->raw_size = static_cast<int>(mapped_file->length());
+@@ -554,7 +565,11 @@ void V8Initializer::Initialize(IsolateHolder::ScriptMode mode,
+   v8::V8::SetEntropySource(&GenerateEntropy);
+ 
+ #if defined(V8_USE_EXTERNAL_STARTUP_DATA)
++#if defined(VENETIUM_SYMBIAN)
++  {
++#else
+   if (g_mapped_snapshot) {
++#endif
+     v8::StartupData snapshot;
+     GetMappedFileData(g_mapped_snapshot, &snapshot);
+     v8::V8::SetSnapshotDataBlob(&snapshot);
+@@ -633,6 +648,9 @@ void V8Initializer::GetV8ExternalSnapshotData(const char** snapshot_data_out,
+ 
+ // static
+ void V8Initializer::LoadV8Snapshot(V8SnapshotFileType snapshot_file_type) {
++#if defined(VENETIUM_SYMBIAN)
++  return;
++#endif
+   if (g_mapped_snapshot) {
+     // TODO(crbug.com/40558459): Confirm not loading different type of snapshot
+     // files in a process.
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index 6d1dd21b..021b6f69 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -44,7 +44,8 @@ if (is_android) {
+ 
+ # TODO(crbug.com/1336055, spang): Investigate using shell_views with cast builds
+ # as true.
+-shell_use_toolkit_views = toolkit_views && !is_castos
++shell_use_toolkit_views =
++    toolkit_views && !is_castos && !is_venetium_symbian
+ 
+ declare_args() {
+   content_shell_product_name = "Content Shell"
+diff --git a/content/shell/browser/shell.cc b/content/shell/browser/shell.cc
+index 7bb5dcc1..41bf2eef 100644
+--- a/content/shell/browser/shell.cc
++++ b/content/shell/browser/shell.cc
+@@ -562,7 +562,7 @@ void Shell::ToggleFullscreenModeForTab(WebContents* web_contents,
+   }
+ }
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ void Shell::FindReply(WebContents* web_contents,
+                       int request_id,
+                       int number_of_matches,
+diff --git a/content/shell/browser/shell.h b/content/shell/browser/shell.h
+index 117c734c..53c8cdbb 100644
+--- a/content/shell/browser/shell.h
++++ b/content/shell/browser/shell.h
+@@ -184,6 +184,8 @@ class Shell : public WebContentsDelegate, public WebContentsObserver {
+   // Whether the page is laid out in the room beside the toolbar.
+   void set_controls_shrink_page(bool shrink) { controls_shrink_page_ = shrink; }
+   bool controls_shrink_page() const { return controls_shrink_page_; }
++#endif
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   void FindReply(WebContents* web_contents,
+                  int request_id,
+                  int number_of_matches,
+diff --git a/content/shell/browser/shell_platform_delegate.cc b/content/shell/browser/shell_platform_delegate.cc
+index ef5a9997..776af076 100644
+--- a/content/shell/browser/shell_platform_delegate.cc
++++ b/content/shell/browser/shell_platform_delegate.cc
+@@ -28,10 +28,12 @@ void ShellPlatformDelegate::DidCloseLastWindow() {
+   Shell::Shutdown();
+ }
+ 
++#if !defined(VENETIUM_SYMBIAN)  // (vs_platform_delegate.cc has its own)
+ std::unique_ptr<JavaScriptDialogManager>
+ ShellPlatformDelegate::CreateJavaScriptDialogManager(Shell* shell) {
+   return nullptr;
+ }
++#endif
+ 
+ bool ShellPlatformDelegate::HandlePointerLockRequest(
+     Shell* shell,
+diff --git a/content/shell/browser/shell_platform_delegate.h b/content/shell/browser/shell_platform_delegate.h
+index b74b55f6..96703b1a 100644
+--- a/content/shell/browser/shell_platform_delegate.h
++++ b/content/shell/browser/shell_platform_delegate.h
+@@ -160,7 +160,7 @@ class ShellPlatformDelegate {
+                                    const input::NativeWebKeyboardEvent& event);
+ #endif
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   // Forwarded from WebContentsDelegate: find in page's matches.
+   void FindReply(Shell* shell, int number_of_matches, int active_match_ordinal);
+ #endif
+diff --git a/content/shell/browser/shell_content_browser_client.cc b/content/shell/browser/shell_content_browser_client.cc
+index 600a40a2..0c62d5bc 100644
+--- a/content/shell/browser/shell_content_browser_client.cc
++++ b/content/shell/browser/shell_content_browser_client.cc
+@@ -12,6 +12,9 @@
+ #include "venetium_ios/shell/vi_strings.h"
+ #include "venetium_ios/shell/vi_typed_address.h"
+ #endif
++#if defined(VENETIUM_SYMBIAN)
++#include "ui/base/pointer/pointer_device.h"
++#endif
+ 
+ #include <stddef.h>
+ 
+@@ -608,7 +611,6 @@ void ShellContentBrowserClient::OverrideWebPreferences(
+   prefs->shrinks_viewport_contents_to_fit = true;
+   prefs->viewport_style = blink::mojom::ViewportStyle::kMobile;
+   prefs->main_frame_resizes_are_orientation_changes = true;
+-  prefs->text_autosizing_enabled = true;
+   prefs->double_tap_to_zoom_enabled = true;
+   prefs->default_minimum_page_scale_factor = 0.25f;
+   prefs->default_maximum_page_scale_factor = 5.f;
+diff --git a/content/shell/browser/shell_browser_main_parts.cc b/content/shell/browser/shell_browser_main_parts.cc
+index 76ba15e7..aabe287a 100644
+--- a/content/shell/browser/shell_browser_main_parts.cc
++++ b/content/shell/browser/shell_browser_main_parts.cc
+@@ -188,7 +188,9 @@ int ShellBrowserMainParts::PreMainMessageLoopRun() {
+   InitializeBrowserContexts();
+   Shell::Initialize(CreateShellPlatformDelegate());
+   net::NetModule::SetResourceProvider(PlatformResourceProvider);
++#if !defined(VENETIUM_SYMBIAN)  // (Nobody debugs from outside: memory, a thread.)
+   ShellDevToolsManagerDelegate::StartHttpHandler(browser_context_.get());
++#endif
+   InitializeMessageLoopContext();
+   return 0;
+ }
+@@ -200,7 +202,9 @@ void ShellBrowserMainParts::WillRunMainMessageLoop(
+ 
+ void ShellBrowserMainParts::PostMainMessageLoopRun() {
+   DCHECK_EQ(Shell::windows().size(), 0u);
++#if !defined(VENETIUM_SYMBIAN)
+   ShellDevToolsManagerDelegate::StopHttpHandler();
++#endif
+   browser_context_.reset();
+   off_the_record_browser_context_.reset();
+ #if BUILDFLAG(IS_LINUX)
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index 021b6f69..d7164d7c 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -490,6 +490,15 @@ static_library("content_shell_lib") {
+     "//url",
+     "//v8",
+   ]
++  if (is_venetium_symbian) {
++    # The ad blocker (vs_ad_block.h).
++    deps += [
++      "//components/subresource_filter/content/renderer",
++      "//components/subresource_filter/core/common",
++      "//components/subresource_filter/core/mojom",
++      "//components/url_pattern_index/proto:url_pattern_index",
++    ]
++  }
+   if (is_ios && content_shell_ios_ui_dir != "") {
+     # Venetium for iOS's ad blocker (vi_ad_block.h): the subresource filter's
+     # parts. And its report of who holds the memory (vi_memory_report.h), and
+@@ -609,6 +618,8 @@ static_library("content_shell_lib") {
+       if (is_venetium_symbian) {
+         # Tabs in one window, for a program of the phone's around it.
+         sources += [
++          "//venetium_symbian/shell/vs_ad_block.cc",
++          "//venetium_symbian/shell/vs_ad_block.h",
+           "//venetium_symbian/shell/vs_app.h",
+           "//venetium_symbian/shell/vs_platform_delegate.cc",
+         ]
+diff --git a/content/shell/browser/shell_content_browser_client.cc b/content/shell/browser/shell_content_browser_client.cc
+index 0c62d5bc..7f5c2975 100644
+--- a/content/shell/browser/shell_content_browser_client.cc
++++ b/content/shell/browser/shell_content_browser_client.cc
+@@ -14,6 +14,7 @@
+ #endif
+ #if defined(VENETIUM_SYMBIAN)
+ #include "ui/base/pointer/pointer_device.h"
++#include "venetium_symbian/shell/vs_ad_block.h"
+ #endif
+ 
+ #include <stddef.h>
+@@ -735,6 +736,9 @@ void ShellContentBrowserClient::CreateThrottlesForNavigation(
+ #if defined(VENETIUM_IOS_UI)
+   venetium::AddTypedAddressThrottle(registry);
+ #endif
++#if defined(VENETIUM_SYMBIAN)
++  venetium::AddAdBlockThrottle(registry);
++#endif
+ }
+ 
+ std::unique_ptr<LoginDelegate> ShellContentBrowserClient::CreateLoginDelegate(
+diff --git a/content/shell/renderer/shell_content_renderer_client.cc b/content/shell/renderer/shell_content_renderer_client.cc
+index 46e579f7..1d1379c7 100644
+--- a/content/shell/renderer/shell_content_renderer_client.cc
++++ b/content/shell/renderer/shell_content_renderer_client.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "content/shell/renderer/shell_content_renderer_client.h"
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_ad_block.h"
++#endif
+ #if defined(VENETIUM_IOS_UI)
+ #include "chrome/renderer/loadtimes_extension_bindings.h"
+ #include "third_party/blink/public/web/web_script_controller.h"
+@@ -342,6 +345,9 @@ void ShellContentRendererClient::RenderFrameCreated(RenderFrame* render_frame) {
+   // Venetium for iOS's ad blocker, on each of the frame's documents.
+   venetium::CreateAdBlockAgent(render_frame);
+ #endif
++#if defined(VENETIUM_SYMBIAN)
++  venetium::CreateAdBlockAgent(render_frame);
++#endif
+ }
+ 
+ bool ShellContentRendererClient::OverrideCreatePlugin(
+diff --git a/ui/ozone/platform/headless/headless_surface_factory.cc b/ui/ozone/platform/headless/headless_surface_factory.cc
+index a0a10265..997b9140 100644
+--- a/ui/ozone/platform/headless/headless_surface_factory.cc
++++ b/ui/ozone/platform/headless/headless_surface_factory.cc
+@@ -41,6 +41,7 @@
+ 
+ #if defined(VENETIUM_SYMBIAN)
+ #include "venetium_symbian/shell/vs_app.h"
++#include "venetium_symbian/shell/vs_screen.h"
+ extern "C" long vs_syscall(long n, long a, long b, long c, long d, long e,
+                            long f);
+ #endif
+@@ -92,6 +93,9 @@ class HostSurface : public SurfaceOzoneCanvas {
+   }
+   SkCanvas* GetCanvas() override { return surface_->getCanvas(); }
+   void PresentCanvas(const gfx::Rect& damage) override {
++    if (venetium::Screen::IsUsed()) {
++      return;  // (viz::SoftwareRenderer gave it to the graphics chip)
++    }
+     vs_syscall(VS_APP_present, damage.x(), damage.y(), damage.width(),
+                damage.height(), 0, 0);
+   }
+diff --git a/content/shell/app/shell_main_delegate.cc b/content/shell/app/shell_main_delegate.cc
+index 507f2d33..d3cd9a29 100644
+--- a/content/shell/app/shell_main_delegate.cc
++++ b/content/shell/app/shell_main_delegate.cc
+@@ -472,7 +472,7 @@ std::optional<int> ShellMainDelegate::PostEarlyInitialization(
+   // TODO(crbug.com/40062835): Clarify which users of
+   // PoissonAllocationSampler we have in the ContentShell. Do we really need to
+   // enforce it?
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   // Venetium for iOS: its other user is DevTools, which the browser does not
+   // open. The sampler is a call and a thread_local for every allocation and a
+   // call for every free, so only where a test asks for its report
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index d7164d7c..e3c3550d 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -493,10 +493,16 @@ static_library("content_shell_lib") {
+   if (is_venetium_symbian) {
+     # The ad blocker (vs_ad_block.h).
+     deps += [
++      "//components/client_hints/browser:in_memory",
+       "//components/subresource_filter/content/renderer",
+       "//components/subresource_filter/core/common",
+       "//components/subresource_filter/core/mojom",
+       "//components/url_pattern_index/proto:url_pattern_index",
++
++      # The interface (vs_ui.h) and its sites' icons.
++      "//cc/paint",
++      "//skia",
++      "//ui/gfx/codec",
+     ]
+   }
+   if (is_ios && content_shell_ios_ui_dir != "") {
+@@ -614,14 +620,44 @@ static_library("content_shell_lib") {
+         "//ui/wm:test_support",
+       ]
+     } else {
+-      sources += [ "browser/shell_web_contents_view_delegate_aura.cc" ]
++      if (!is_venetium_symbian) {
++        sources += [ "browser/shell_web_contents_view_delegate_aura.cc" ]
++      }
+       if (is_venetium_symbian) {
+-        # Tabs in one window, for a program of the phone's around it.
++        # The browser and its interface, for a program of the phone's around it.
+         sources += [
+           "//venetium_symbian/shell/vs_ad_block.cc",
+           "//venetium_symbian/shell/vs_ad_block.h",
+           "//venetium_symbian/shell/vs_app.h",
++          "//venetium_symbian/shell/vs_browser.cc",
++          "//venetium_symbian/shell/vs_browser.h",
++          "//venetium_symbian/shell/vs_error_page.cc",
++          "//venetium_symbian/shell/vs_error_page.h",
++          "//venetium_symbian/shell/vs_identity.cc",
++          "//venetium_symbian/shell/vs_identity.h",
++          "//venetium_symbian/shell/vs_l10n.inc",
++          "//venetium_symbian/shell/vs_lists.cc",
++          "//venetium_symbian/shell/vs_look.cc",
++          "//venetium_symbian/shell/vs_look.h",
++          "//venetium_symbian/shell/vs_menu.cc",
++          "//venetium_symbian/shell/vs_new_tab_page.cc",
+           "//venetium_symbian/shell/vs_platform_delegate.cc",
++          "//venetium_symbian/shell/vs_settings.cc",
++          "//venetium_symbian/shell/vs_sheet.cc",
++          "//venetium_symbian/shell/vs_sheet.h",
++          "//venetium_symbian/shell/vs_site_icons.cc",
++          "//venetium_symbian/shell/vs_site_icons.h",
++          "//venetium_symbian/shell/vs_site_settings.h",
++          "//venetium_symbian/shell/vs_store.cc",
++          "//venetium_symbian/shell/vs_store.h",
++          "//venetium_symbian/shell/vs_strings.cc",
++          "//venetium_symbian/shell/vs_strings.h",
++          "//venetium_symbian/shell/vs_tab_stack.cc",
++          "//venetium_symbian/shell/vs_typed_address.cc",
++          "//venetium_symbian/shell/vs_typed_address.h",
++          "//venetium_symbian/shell/vs_ui.cc",
++          "//venetium_symbian/shell/vs_ui.h",
++          "//venetium_symbian/shell/vs_web_contents_view_delegate.cc",
+         ]
+       } else {
+         sources += [ "browser/shell_platform_delegate_aura.cc" ]
+diff --git a/content/shell/browser/shell.cc b/content/shell/browser/shell.cc
+index 41bf2eef..100b80a6 100644
+--- a/content/shell/browser/shell.cc
++++ b/content/shell/browser/shell.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "content/shell/browser/shell.h"
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_browser.h"
++#endif
++
+ #include <stddef.h>
+ 
+ #include <map>
+@@ -555,6 +559,9 @@ void Shell::ToggleFullscreenModeForTab(WebContents* web_contents,
+ #endif
+   if (is_fullscreen_ != enter_fullscreen) {
+     is_fullscreen_ = enter_fullscreen;
++#if defined(VENETIUM_SYMBIAN)
++    venetium::Browser::Get().SetFullscreen(this, enter_fullscreen);
++#endif
+     web_contents->GetPrimaryMainFrame()
+         ->GetRenderViewHost()
+         ->GetWidget()
+@@ -733,7 +740,7 @@ void Shell::RendererUnresponsive(
+   LOG(WARNING) << "renderer unresponsive";
+ }
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ namespace {
+ int g_top_controls_height = 0;
+ int g_bottom_controls_height = 0;
+@@ -756,7 +763,7 @@ int Shell::GetBottomControlsHeight() {
+ bool Shell::DoBrowserControlsShrinkRendererSize(WebContents* contents) {
+   return controls_shrink_page_;
+ }
+-#endif  // BUILDFLAG(IS_IOS)
++#endif  // BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ 
+ void Shell::ActivateContents(WebContents* contents) {
+ #if !BUILDFLAG(IS_MAC)
+diff --git a/content/shell/browser/shell.h b/content/shell/browser/shell.h
+index 53c8cdbb..f256fa18 100644
+--- a/content/shell/browser/shell.h
++++ b/content/shell/browser/shell.h
+@@ -170,7 +170,7 @@ class Shell : public WebContentsDelegate, public WebContentsObserver {
+       RenderWidgetHost* render_widget_host,
+       base::RepeatingClosure hang_monitor_restarter) override;
+   void ActivateContents(WebContents* contents) override;
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   // Venetium: a toolbar that goes as the page scrolls is slid by the page's
+   // compositor, as Chrome's is on Android, over a page whose view keeps its
+   // size: one that takes another needs new buffers for the screen, and the page
+diff --git a/content/shell/browser/shell_browser_context.cc b/content/shell/browser/shell_browser_context.cc
+index b650a7e5..af3b33f0 100644
+--- a/content/shell/browser/shell_browser_context.cc
++++ b/content/shell/browser/shell_browser_context.cc
+@@ -6,6 +6,8 @@
+ 
+ #if defined(VENETIUM_IOS_UI)
+ #include "venetium_ios/shell/vi_identity.h"
++#elif defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_identity.h"
+ #endif
+ 
+ #include <memory>
+@@ -145,7 +147,7 @@ ShellBrowserContext::GetPermissionControllerDelegate() {
+ 
+ ClientHintsControllerDelegate*
+ ShellBrowserContext::GetClientHintsControllerDelegate() {
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   // Without one a page's own request has no Sec-CH-UA headers, though its
+   // scripts and everything it loads have the hints: no Chrome does that.
+   if (!client_hints_controller_delegate_) {
+diff --git a/content/shell/browser/shell_content_browser_client.cc b/content/shell/browser/shell_content_browser_client.cc
+index 7f5c2975..e874f8e4 100644
+--- a/content/shell/browser/shell_content_browser_client.cc
++++ b/content/shell/browser/shell_content_browser_client.cc
+@@ -13,8 +13,14 @@
+ #include "venetium_ios/shell/vi_typed_address.h"
+ #endif
+ #if defined(VENETIUM_SYMBIAN)
++#include "net/http/http_util.h"
+ #include "ui/base/pointer/pointer_device.h"
+ #include "venetium_symbian/shell/vs_ad_block.h"
++#include "venetium_symbian/shell/vs_error_page.h"
++#include "venetium_symbian/shell/vs_identity.h"
++#include "venetium_symbian/shell/vs_site_settings.h"
++#include "venetium_symbian/shell/vs_strings.h"
++#include "venetium_symbian/shell/vs_typed_address.h"
+ #endif
+ 
+ #include <stddef.h>
+@@ -324,7 +330,7 @@ bool AreIsolatedWebAppsEnabled() {
+ }  // namespace
+ 
+ std::string GetShellLanguage() {
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   // Venetium for iOS: the user's languages, its interface's first
+   // (vi_strings.h).
+   return venetium::AcceptLanguages();
+@@ -601,7 +607,7 @@ void ShellContentBrowserClient::OverrideWebPreferences(
+     prefs->in_forced_colors = false;
+     prefs->preferred_contrast = blink::mojom::PreferredContrast::kNoPreference;
+   }
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   // Venetium for iOS: JavaScript and images as its settings have them.
+   venetium::OverrideWebPreferences(prefs);
+ #endif
+@@ -696,7 +702,7 @@ void ShellContentBrowserClient::OpenURL(
+           ->web_contents());
+ }
+ 
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+ bool ShellContentBrowserClient::CanCreateWindow(
+     RenderFrameHost* opener,
+     const GURL& opener_url,
+@@ -733,7 +739,7 @@ void ShellContentBrowserClient::CreateThrottlesForNavigation(
+   if (create_throttles_for_navigation_callback_) {
+     create_throttles_for_navigation_callback_.Run(registry);
+   }
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   venetium::AddTypedAddressThrottle(registry);
+ #endif
+ #if defined(VENETIUM_SYMBIAN)
+@@ -809,14 +815,8 @@ std::string ShellContentBrowserClient::GetUserAgent() {
+     return custom_ua.value();
+   }
+ 
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   return venetium::UserAgent();
+-#elif defined(VENETIUM_SYMBIAN)
+-  // Chrome's on a phone: sites send their pages for phones.
+-  return base::StringPrintf(
+-      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like "
+-      "Gecko) Chrome/%s.0.0.0 Mobile Safari/537.36",
+-      CONTENT_SHELL_MAJOR_VERSION);
+ #else
+   std::string product =
+       base::StringPrintf("Chrome/%s.0.0.0", CONTENT_SHELL_MAJOR_VERSION);
+@@ -832,20 +832,8 @@ std::string ShellContentBrowserClient::GetUserAgent() {
+ }
+ 
+ blink::UserAgentMetadata ShellContentBrowserClient::GetUserAgentMetadata() {
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   return venetium::UserAgentMetadata(GetUserAgent());
+-#elif defined(VENETIUM_SYMBIAN)
+-  blink::UserAgentMetadata metadata;
+-  metadata.brand_version_list.emplace_back("Chromium",
+-                                           CONTENT_SHELL_MAJOR_VERSION);
+-  metadata.brand_full_version_list.emplace_back("Chromium",
+-                                                CONTENT_SHELL_VERSION);
+-  metadata.full_version = CONTENT_SHELL_VERSION;
+-  metadata.platform = "Android";
+-  metadata.platform_version = "10.0.0";
+-  metadata.mobile = true;
+-  metadata.form_factors = {"Mobile"};
+-  return metadata;
+ #else
+   return GetShellUserAgentMetadata();
+ #endif
+@@ -977,7 +965,7 @@ void ShellContentBrowserClient::ConfigureNetworkContextParamsForShell(
+     cert_verifier::mojom::CertVerifierCreationParams*
+         cert_verifier_creation_params) {
+   context_params->user_agent = GetUserAgent();
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   // With weights, as browsers send it.
+   context_params->accept_language = net::HttpUtil::GenerateAcceptLanguageHeader(
+       net::HttpUtil::ExpandLanguageList(GetAcceptLangs(context)));
+diff --git a/content/shell/browser/shell_content_browser_client.h b/content/shell/browser/shell_content_browser_client.h
+index 476e7f09..4e5f8424 100644
+--- a/content/shell/browser/shell_content_browser_client.h
++++ b/content/shell/browser/shell_content_browser_client.h
+@@ -111,7 +111,7 @@ class ShellContentBrowserClient : public ContentBrowserClient {
+                base::OnceCallback<void(WebContents*)> callback) override;
+   void CreateThrottlesForNavigation(
+       NavigationThrottleRegistry& registry) override;
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   // Venetium for iOS: a certificate's error passes for a site the user
+   // trusts (vi_error_page.h).
+   void AllowCertificateError(
+diff --git a/content/shell/renderer/shell_content_renderer_client.cc b/content/shell/renderer/shell_content_renderer_client.cc
+index 1d1379c7..162c24d7 100644
+--- a/content/shell/renderer/shell_content_renderer_client.cc
++++ b/content/shell/renderer/shell_content_renderer_client.cc
+@@ -6,6 +6,7 @@
+ 
+ #if defined(VENETIUM_SYMBIAN)
+ #include "venetium_symbian/shell/vs_ad_block.h"
++#include "venetium_symbian/shell/vs_error_page.h"
+ #endif
+ #if defined(VENETIUM_IOS_UI)
+ #include "chrome/renderer/loadtimes_extension_bindings.h"
+@@ -379,7 +380,7 @@ void ShellContentRendererClient::PrepareErrorPage(
+     content::mojom::AlternativeErrorPageOverrideInfoPtr
+         alternative_error_page_info,
+     std::string* error_html) {
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   // Venetium for iOS: Chrome's error pages and certificates' warnings.
+   if (error_html && error_html->empty()) {
+     venetium::MakeErrorPage(error, error_html);
+@@ -405,7 +406,7 @@ void ShellContentRendererClient::PrepareErrorPageForHttpStatusError(
+     content::mojom::AlternativeErrorPageOverrideInfoPtr
+         alternative_error_page_info,
+     std::string* error_html) {
+-#if defined(VENETIUM_IOS_UI)
++#if defined(VENETIUM_IOS_UI) || defined(VENETIUM_SYMBIAN)
+   if (error_html) {
+     venetium::MakeHttpErrorPage(GURL(error.url()), http_status, error_html);
+     return;
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index e3c3550d..22b118ee 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -657,6 +657,8 @@ static_library("content_shell_lib") {
+           "//venetium_symbian/shell/vs_typed_address.h",
+           "//venetium_symbian/shell/vs_ui.cc",
+           "//venetium_symbian/shell/vs_ui.h",
++          "//venetium_symbian/shell/vs_update.cc",
++          "//venetium_symbian/shell/vs_update.h",
+           "//venetium_symbian/shell/vs_web_contents_view_delegate.cc",
+         ]
+       } else {

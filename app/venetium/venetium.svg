@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1 Tiny//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11-tiny.dtd">
+<svg version="1.1" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" width="152" height="152" viewBox="0 0 152 152">
+<rect x="2" y="2" width="148" height="148" rx="30" ry="30" fill="#1D1D26"/>
+<circle cx="76" cy="76" r="57" fill="#FFFFFF"/>
+<circle cx="76" cy="76" r="26" fill="none" stroke="#1D1D26" stroke-width="6"/>
+<path fill="none" stroke="#1D1D26" stroke-width="6" d="M76,50L128,50M98.5,89L72.5,134M53.5,89L27.5,44"/>
+<path fill="#1D1D26" d="M62,64L70.5,64L76.5,79.5L82.5,64L91,64L80.5,89L72.5,89Z"/>
+</svg>

@@ -1,0 +1,122 @@
+# Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
+# The engine for Symbian phones with an ARM1176 (Nokia N8, E7, C7, 603, 700,
+# 701, 808). tools/gen.sh writes this file as out/symbian/args.gn, with this
+# machine's paths for @VS_...@.
+
+# --- what it is built for -------------------------------------------------------
+# To Chromium it is a Linux without a desktop. The C library is musl, whose
+# calls of the system go to the program that loads the engine.
+target_os = "linux"
+target_cpu = "arm"
+venetium_symbian = true
+venetium_symbian_sysroot = "@VS_SYSROOT@"
+venetium_symbian_image_script = "@VS_ROOT@/libc/image.ld"
+target_sysroot = "@VS_SYSROOT@"
+arm_version = 6
+
+is_debug = false
+dcheck_always_on = false
+is_component_build = false
+is_official_build = true
+use_thin_lto = false
+is_cfi = false
+# What runs often is made for speed and lies together, all else is made small: by
+# the profile of Venetium-iOS for armv7. On an E7 a heavy page's
+# styles and layout take a fifth less time, for 7 % more code.
+chrome_pgo_phase = 2
+pgo_data_path = "@VS_PGO@"
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+treat_warnings_as_errors = false
+clang_use_chrome_plugins = false
+use_clang_modules = false
+use_siso = false
+enable_precompiled_headers = false
+exclude_unwind_tables = true
+# Every byte of code is read from the phone's disk before it runs.
+optimize_for_size = true
+# 4 KB is a page of Symbian's.
+use_icf = true
+
+# --- no desktop -------------------------------------------------------------------
+use_ozone = true
+ozone_auto_platforms = false
+ozone_platform = "headless"
+ozone_platform_headless = true
+use_gtk = false
+use_qt5 = false
+use_qt6 = false
+use_glib = false
+use_gio = false
+use_pangocairo = false
+use_atk = false
+rtc_use_pipewire = false
+rtc_link_pipewire = false
+rtc_use_x11 = false
+use_cups = false
+use_dbus = false
+use_pulseaudio = false
+use_alsa = false
+use_udev = false
+use_kerberos = false
+use_vaapi = false
+use_libpci = false
+use_xkbcommon = false
+use_nss_certs = false
+enable_pdf = false
+enable_printing = false
+enable_vulkan = false
+angle_enable_vulkan = false
+angle_shared_libvulkan = false
+# (ANGLE wants to have one back end; nothing calls it while pages are drawn by the
+# processor.)
+angle_enable_null = true
+# There is one image, and nothing is loaded beside it.
+use_static_angle = true
+angle_enable_swiftshader = false
+angle_enable_vulkan_validation_layers = false
+enable_swiftshader = false
+enable_swiftshader_vulkan = false
+use_dawn = false
+skia_use_dawn = false
+dawn_enable_vulkan = false
+dawn_enable_vulkan_loader = false
+dawn_enable_vulkan_validation_layers = false
+dawn_use_swiftshader = false
+webnn_use_tflite = false
+webnn_use_litert = false
+build_tflite_with_xnnpack = false
+
+# --- content_shell as the base ------------------------------------------------------
+content_shell_web_tests = false
+content_shell_crash_reporter = false
+use_crash_key_stubs = true
+base_test_trace_processor = false
+enable_gwp_asan_malloc = false
+enable_gwp_asan_partitionalloc = false
+enable_backup_ref_ptr_support = false
+optional_trace_events_enabled = false
+angle_enable_platform_trace_events = false
+rtc_disable_trace_events = true
+
+# --- V8 -----------------------------------------------------------------------------
+v8_enable_sandbox = false
+cppgc_enable_caged_heap = false
+cppgc_enable_object_names = false
+use_v8_context_snapshot = false
+v8_enable_webassembly = false
+# Sparkplug and TurboFan are left: Maglev is written for newer processors.
+v8_enable_maglev = false
+v8_enable_builtins_optimization = true
+
+# --- media ---------------------------------------------------------------------------
+media_use_ffmpeg = true
+media_use_openh264 = false
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+# H.264, AAC and MP3 only: nothing else plays on such a processor.
+media_use_libvpx = false
+enable_libaom = false
+enable_dav1d_decoder = false
+enable_av1_decoder = false

@@ -1,0 +1,6 @@
+// Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
+#include <appinfo.rh>
+#include <venetium.rsg>
+UID2 KUidAppRegistrationResourceFile
+UID3 0xE7A80020
+RESOURCE APP_REGISTRATION_INFO { app_file = "venetium"; localisable_resource_file = "\\resource\\apps\\venetium"; localisable_resource_id = R_VENETIUM_INFO; embeddability = KAppNotEmbeddable; newfile = KAppDoesNotSupportNewFile; }

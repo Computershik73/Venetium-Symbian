@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
+A page whose scripts are at work while it is left, and ask for promises all the time (dzen.ru's beforeunload calls
+fetch(); its script was ended in the middle of one, and the browser with it). -->
+<html lang="ru"><meta charset="utf-8"><title>Уходят</title><p>Скрипт этой страницы занят, когда с неё уходят.</p>
+<script>
+function work(ms) { const end = performance.now() + ms; let n = 0; while (performance.now() < end) { new ReadableStream().getReader(); n++; const next = performance.now() + 0.3; while (performance.now() < next); } return n; }
+for (const kind of ['beforeunload', 'pagehide', 'unload']) addEventListener(kind, () => { console.log('PAGE leave ' + kind); work(4000); });
+setInterval(() => { document.body.append(' ' + work(300)); }, 400);
+</script></html>

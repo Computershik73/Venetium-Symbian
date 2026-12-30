@@ -1,0 +1,6 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Вторая страница</title>
+<style>body{font:18px sans-serif;margin:16px} li{padding:10px 0;border-bottom:1px solid #ccc}</style></head><body>
+<h1>Вторая</h1><ol id="list"></ol>
+<script>for (let i = 1; i <= 200; i++) { const li = document.createElement('li'); li.textContent = 'Строка ' + i; list.append(li); }
+console.log('PAGE second: ' + list.children.length); addEventListener('scroll', () => { if (!window.told) { told = 1; console.log('PAGE scrolled'); } });</script></body></html>

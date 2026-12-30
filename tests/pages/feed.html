@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
+A feed as heavy sites have them: its thread is busy most of the time, it wants to know of every touch, things turn
+and shimmer, and more is put in as it goes. feed.html?busy=300 (milliseconds of each 350 its scripts take). -->
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Лента</title>
+<style>
+body { margin: 0; font: 16px sans-serif; background: #eee }
+header { position: sticky; top: 0; background: #fff; padding: 12px; box-shadow: 0 1px 4px #0005; z-index: 2 }
+.card { background: #fff; margin: 8px; padding: 12px; border-radius: 16px; box-shadow: 0 1px 3px #0003 }
+.card img { width: 100%; border-radius: 12px; display: block }
+.who { display: flex; align-items: center; gap: 8px } .who i { width: 32px; height: 32px; border-radius: 50%; background: #48c }
+.row { display: flex; overflow-x: auto; gap: 8px } .row b { flex: 0 0 90px; height: 60px; background: #cde; border-radius: 8px }
+.spin { width: 20px; height: 20px; border: 3px solid #48c; border-top-color: transparent; border-radius: 50%; animation: s 1s linear infinite }
+.shimmer { height: 14px; background: linear-gradient(90deg, #eee, #ccc, #eee); background-size: 200% 100%; animation: h 1.5s infinite }
+@keyframes s { to { transform: rotate(360deg) } } @keyframes h { to { background-position: -200% 0 } }
+</style>
+<header>Лента <span id="n"></span></header><main id="m"></main>
+<script>
+const busy = +(new URLSearchParams(location.search).get('busy') ?? 300), words = 'в на и телефон страница новости погода город сегодня большой экран память браузер прокрутка картинка время'.split(' ');
+let cards = 0, touches = 0, frames = 0;
+function card() {
+  const e = document.createElement('div'); e.className = 'card'; const i = cards++;
+  let text = ''; for (let k = 0; k < 40; k++) text += words[(i * 7 + k * k) % words.length] + ' ';
+  e.innerHTML = `<div class="who"><i></i><b>Автор ${i}</b>${i % 3 ? '' : '<div class="spin"></div>'}</div><h3>Запись ${i}</h3><p>${text}</p>` +
+    (i % 4 == 3 ? '<div class="row">' + '<b></b>'.repeat(12) + '</div>' : `<img src="pic${i % 8}.jpg?${i}" loading="lazy" width="336" height="224">`) + (i % 5 ? '' : '<p class="shimmer"></p>');
+  document.getElementById('m').append(e);
+}
+for (let i = 0; i < 60; i++) card();
+for (const kind of ['touchstart', 'touchmove', 'touchend']) document.addEventListener(kind, () => { touches++; document.body.offsetHeight; }, { passive: false });
+addEventListener('scroll', () => frames++);
+setInterval(() => {
+  const end = performance.now() + busy, junk = []; let x = 0;
+  while (performance.now() < end) { const o = {}; for (let k = 0; k < 50; k++) o['k' + k] = String(k * x++); junk.push(o); if (junk.length > 200) junk.length = 0; }
+  if (cards < 120) card();
+  document.getElementById('n').textContent = cards;
+}, 350);
+</script></html>

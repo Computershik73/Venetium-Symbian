@@ -1,0 +1,514 @@
+diff --git a/media/BUILD.gn b/media/BUILD.gn
+index 147eb98f..c98422ca 100644
+--- a/media/BUILD.gn
++++ b/media/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/buildflag_header.gni")
+ import("//build/config/android/config.gni")
+ import("//build/config/arm.gni")
+@@ -94,7 +95,8 @@ if (proprietary_codecs && media_use_ffmpeg) {
+ # code base.
+ config("media_config") {
+   defines = []
+-  if (current_cpu == "arm64" || current_cpu == "arm") {
++  if (current_cpu == "arm64" ||
++      (current_cpu == "arm" && !is_venetium_symbian)) {
+     defines += [ "USE_NEON" ]
+   }
+   if (use_pulseaudio) {
+diff --git a/skia/BUILD.gn b/skia/BUILD.gn
+index 9b70ea8c..9c7983af 100644
+--- a/skia/BUILD.gn
++++ b/skia/BUILD.gn
+@@ -203,7 +203,7 @@ config("skia_library_config") {
+     defines += [ "SK_TYPEFACE_FACTORY_CORETEXT" ]
+   }
+ 
+-  if (current_cpu == "arm") {
++  if (current_cpu == "arm" && arm_use_neon) {
+     defines += [ "SK_ARM_HAS_NEON" ]
+   }
+ 
+@@ -318,7 +318,7 @@ component("skia") {
+       "ext/convolver_mips_dspr2.cc",
+       "ext/convolver_mips_dspr2.h",
+     ]
+-  } else if (current_cpu == "arm" || current_cpu == "arm64" ||
++  } else if ((current_cpu == "arm" && arm_use_neon) || current_cpu == "arm64" ||
+              current_cpu == "arm64e") {
+     sources += [
+       "ext/convolver_neon.cc",
+diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
+index d5bfd52b..02b14f07 100644
+--- a/third_party/blink/renderer/platform/BUILD.gn
++++ b/third_party/blink/renderer/platform/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//base/trace_event/tracing.gni")
+ import("//build/buildflag_header.gni")
+ import("//build/compiled_action.gni")
+@@ -1968,7 +1969,7 @@ component("platform") {
+   }
+ 
+   if (current_cpu == "arm64" || current_cpu == "arm64e" ||
+-      current_cpu == "arm") {
++      (current_cpu == "arm" && !is_venetium_symbian)) {
+     sources += [ "audio/cpu/arm/delay_neon.cc" ]
+   }
+ 
+diff --git a/third_party/ffmpeg/chromium/config/Chrome/linux/arm/config.h b/third_party/ffmpeg/chromium/config/Chrome/linux/arm/config.h
+index 8c14096b..423e61a4 100644
+--- a/third_party/ffmpeg/chromium/config/Chrome/linux/arm/config.h
++++ b/third_party/ffmpeg/chromium/config/Chrome/linux/arm/config.h
+@@ -37,7 +37,7 @@
+ #define ARCH_X86_64 0
+ #define HAVE_ARMV5TE 1
+ #define HAVE_ARMV6 1
+-#define HAVE_ARMV6T2 1
++#define HAVE_ARMV6T2 0
+ #define HAVE_ARMV8 0
+ #define HAVE_ARM_CRC 0
+ #define HAVE_DOTPROD 0
+@@ -46,7 +46,7 @@
+ #define HAVE_EOR3 0
+ #define HAVE_NEON 0
+ #define HAVE_VFP 1
+-#define HAVE_VFPV3 1
++#define HAVE_VFPV3 0
+ #define HAVE_SETEND 1
+ #define HAVE_SVE 0
+ #define HAVE_SVE2 0
+@@ -101,7 +101,7 @@
+ #define HAVE_LASX 0
+ #define HAVE_ARMV5TE_EXTERNAL 1
+ #define HAVE_ARMV6_EXTERNAL 1
+-#define HAVE_ARMV6T2_EXTERNAL 1
++#define HAVE_ARMV6T2_EXTERNAL 0
+ #define HAVE_ARMV8_EXTERNAL 0
+ #define HAVE_ARM_CRC_EXTERNAL 0
+ #define HAVE_DOTPROD_EXTERNAL 0
+@@ -110,7 +110,7 @@
+ #define HAVE_EOR3_EXTERNAL 0
+ #define HAVE_NEON_EXTERNAL 0
+ #define HAVE_VFP_EXTERNAL 1
+-#define HAVE_VFPV3_EXTERNAL 1
++#define HAVE_VFPV3_EXTERNAL 0
+ #define HAVE_SETEND_EXTERNAL 1
+ #define HAVE_SVE_EXTERNAL 0
+ #define HAVE_SVE2_EXTERNAL 0
+@@ -165,7 +165,7 @@
+ #define HAVE_LASX_EXTERNAL 0
+ #define HAVE_ARMV5TE_INLINE 1
+ #define HAVE_ARMV6_INLINE 1
+-#define HAVE_ARMV6T2_INLINE 1
++#define HAVE_ARMV6T2_INLINE 0
+ #define HAVE_ARMV8_INLINE 0
+ #define HAVE_ARM_CRC_INLINE 0
+ #define HAVE_DOTPROD_INLINE 0
+@@ -174,7 +174,7 @@
+ #define HAVE_EOR3_INLINE 0
+ #define HAVE_NEON_INLINE 0
+ #define HAVE_VFP_INLINE 1
+-#define HAVE_VFPV3_INLINE 1
++#define HAVE_VFPV3_INLINE 0
+ #define HAVE_SETEND_INLINE 1
+ #define HAVE_SVE_INLINE 0
+ #define HAVE_SVE2_INLINE 0
+@@ -708,7 +708,7 @@
+ #define CONFIG_PIC 1
+ #define CONFIG_SHADER_COMPRESSION 0
+ #define CONFIG_RESOURCE_COMPRESSION 0
+-#define CONFIG_THUMB 1
++#define CONFIG_THUMB 0
+ #define CONFIG_VALGRIND_BACKTRACE 0
+ #define CONFIG_XMM_CLOBBER_TEST 0
+ #define CONFIG_BSFS 0
+diff --git a/third_party/libjpeg_turbo/BUILD.gn b/third_party/libjpeg_turbo/BUILD.gn
+index b4233847..02dfcda6 100644
+--- a/third_party/libjpeg_turbo/BUILD.gn
++++ b/third_party/libjpeg_turbo/BUILD.gn
+@@ -5,6 +5,7 @@
+ # Do not use the targets in this file unless you need a certain libjpeg
+ # implementation. Use the meta target //third_party:jpeg instead.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/features.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+ if (current_cpu == "arm" || current_cpu == "arm64" || current_cpu == "arm64e") {
+@@ -174,8 +175,8 @@ config("libjpeg_simd_config") {
+     # and x64 MSan builds for now.
+   } else if (current_cpu == "x86" || current_cpu == "x64") {
+     defines = [ "WITH_SIMD" ]
+-  } else if (current_cpu == "arm" || current_cpu == "arm64" ||
+-             current_cpu == "arm64e") {
++  } else if ((current_cpu == "arm" && !is_venetium_symbian) ||
++             current_cpu == "arm64" || current_cpu == "arm64e") {
+     defines = [
+       "NEON_INTRINSICS",
+       "WITH_SIMD",
+@@ -198,8 +199,8 @@ static_library("simd") {
+   } else if (current_cpu == "x64") {
+     deps += [ ":simd_asm" ]
+     sources = [ "simd/x86_64/jsimd.c" ]
+-  } else if (current_cpu == "arm" || current_cpu == "arm64" ||
+-             current_cpu == "arm64e") {
++  } else if ((current_cpu == "arm" && !is_venetium_symbian) ||
++             current_cpu == "arm64" || current_cpu == "arm64e") {
+     include_dirs += [ "simd/arm/" ]
+ 
+     sources = [
+diff --git a/third_party/libpng/BUILD.gn b/third_party/libpng/BUILD.gn
+index 25831aeb..08aab22e 100644
+--- a/third_party/libpng/BUILD.gn
++++ b/third_party/libpng/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//third_party/libpng/visibility.gni")
+ 
+ import("//build/config/arm.gni")
+@@ -76,6 +77,8 @@ source_set("libpng_sources") {
+       "intel/intel_init.c",
+     ]
+     defines += [ "PNG_INTEL_SSE_OPT=1" ]
++  } else if (is_venetium_symbian) {
++    defines += [ "PNG_ARM_NEON_OPT=0" ]
+   } else if (current_cpu == "arm" || current_cpu == "arm64") {
+     sources += [
+       "arm/arm_init.c",
+diff --git a/third_party/libyuv/libyuv.gni b/third_party/libyuv/libyuv.gni
+index 272277af..13e858c7 100644
+--- a/third_party/libyuv/libyuv.gni
++++ b/third_party/libyuv/libyuv.gni
+@@ -6,6 +6,7 @@
+ # in the file PATENTS. All contributing project authors may
+ # be found in the AUTHORS file in the root of the source tree.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/arm.gni")
+ import("//build/config/loongarch64.gni")
+ import("//build/config/mips.gni")
+@@ -16,7 +17,8 @@ declare_args() {
+   libyuv_disable_jpeg = false
+   libyuv_disable_rvv = false
+   libyuv_enable_rowwin = false
+-  libyuv_use_neon = current_cpu == "arm64" || current_cpu == "arm"
++  libyuv_use_neon = current_cpu == "arm64" ||
++                    (current_cpu == "arm" && !is_venetium_symbian)
+   libyuv_use_sve = current_cpu == "arm64"
+ 
+   # Restrict to (is_linux || is_android) to work around undefined symbol linker
+diff --git a/third_party/opus/BUILD.gn b/third_party/opus/BUILD.gn
+index a1998356..daba97bc 100644
+--- a/third_party/opus/BUILD.gn
++++ b/third_party/opus/BUILD.gn
+@@ -2,11 +2,13 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/arm.gni")
+ import("//testing/test.gni")
+ 
+ # If ARM optimizations shall be used to accelerate performance.
+-use_opus_arm_optimization = current_cpu == "arm" || current_cpu == "arm64"
++use_opus_arm_optimization =
++    (current_cpu == "arm" && !is_venetium_symbian) || current_cpu == "arm64"
+ 
+ use_opus_x86_optimization = current_cpu == "x86" || current_cpu == "x64"
+ 
+diff --git a/third_party/zlib/BUILD.gn b/third_party/zlib/BUILD.gn
+index eff72b22..f5c95711 100644
+--- a/third_party/zlib/BUILD.gn
++++ b/third_party/zlib/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/dcheck_always_on.gni")
+ 
+@@ -70,7 +71,8 @@ source_set("zlib_common_headers") {
+ # TODO(ritownsend@google.com): Optimizations temporarily disabled for
+ # Windows on Arm MSVC builds, see http://crbug.com/v8/10012.
+ use_arm_neon_optimizations =
+-    (current_cpu == "arm" || current_cpu == "arm64") && !(is_win && !is_clang)
++    (current_cpu == "arm" || current_cpu == "arm64") &&
++    !(is_win && !is_clang) && !is_venetium_symbian
+ 
+ use_x86_x64_optimizations =
+     (current_cpu == "x86" || current_cpu == "x64") && !is_ios
+diff --git a/third_party/ffmpeg/BUILD.gn b/third_party/ffmpeg/BUILD.gn
+index ab99fac8..941b925e 100644
+--- a/third_party/ffmpeg/BUILD.gn
++++ b/third_party/ffmpeg/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("ffmpeg_generated.gni")
+ import("ffmpeg_options.gni")
+ 
+@@ -305,6 +306,10 @@ target(link_target_type, "ffmpeg_internal") {
+       # ffmpeg uses its own deprecated functions.
+       "-Wno-deprecated-declarations",
+     ]
++    if (is_venetium_symbian) {
++      # (Not where code and data are placed apart: //build/config/compiler.)
++      cflags -= [ "-fPIC" ]
++    }
+ 
+     # Remove default stack frames config so we can force -fomit-frame-pointer.
+     configs -= [ "//build/config/compiler:default_stack_frames" ]
+diff --git a/third_party/libvpx/BUILD.gn b/third_party/libvpx/BUILD.gn
+index 3437424b..b469ecf7 100644
+--- a/third_party/libvpx/BUILD.gn
++++ b/third_party/libvpx/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/android/config.gni")
+ import("//build/config/arm.gni")
+ import("//build/config/chrome_build.gni")
+@@ -19,6 +20,8 @@ if (current_cpu == "x86") {
+   } else {
+     cpu_arch_full = "x64"
+   }
++} else if (is_venetium_symbian) {
++  cpu_arch_full = "generic"
+ } else if (current_cpu == "arm") {
+   if (is_chromeos) {
+     # ChromeOS gets highbd vp9 but other arm targets do not.
+@@ -409,6 +412,8 @@ if (current_cpu == "arm") {
+   if (cpu_arch_full == "arm-neon-highbd") {
+     # TODO(thakis): ChromeOS no longer ships a 32-bit arm build, remove this.
+     arm_assembly_sources = libvpx_srcs_arm_neon_highbd_assembly
++  } else if (is_venetium_symbian) {
++    arm_assembly_sources = []
+   } else {
+     arm_assembly_sources = libvpx_srcs_arm_neon_assembly
+   }
+@@ -516,6 +521,9 @@ static_library("libvpx") {
+   } else if (current_cpu == "mipsel" || current_cpu == "mips64el") {
+     sources = libvpx_srcs_mips
+     public_deps = [ ":libvpx_mips_headers" ]
++  } else if (is_venetium_symbian) {
++    sources = libvpx_srcs_generic
++    public_deps = [ ":libvpx_generic_headers" ]
+   } else if (current_cpu == "arm") {
+     if (is_chromeos) {
+       # TODO(thakis): ChromeOS no longer ships a 32-bit arm build, remove this.
+diff --git a/third_party/pffft/BUILD.gn b/third_party/pffft/BUILD.gn
+index 80a3bc85..b8ab9cca 100644
+--- a/third_party/pffft/BUILD.gn
++++ b/third_party/pffft/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/arm.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ import("//testing/test.gni")
+@@ -19,7 +20,8 @@ config("common_config") {
+   # PFFFT doesn't support SIMD on some cpus, so build a scalar version.
+   if (current_cpu == "mipsel" || current_cpu == "mips64el" ||
+       current_cpu == "ppc64" || current_cpu == "riscv64" ||
+-      current_cpu == "s390x" || current_cpu == "loong64") {
++      current_cpu == "s390x" || current_cpu == "loong64" ||
++      is_venetium_symbian) {
+     defines = [ "PFFFT_SIMD_DISABLE" ]
+   }
+ }
+diff --git a/third_party/ffmpeg/BUILD.gn b/third_party/ffmpeg/BUILD.gn
+index 941b925e..b2ebf6f2 100644
+--- a/third_party/ffmpeg/BUILD.gn
++++ b/third_party/ffmpeg/BUILD.gn
+@@ -10,6 +10,13 @@ import("//build/buildflag_header.gni")
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+ 
++if (is_venetium_symbian) {
++  # An ARM1176 has FFmpeg's code for ARMv5, v6 and VFP; its NEON is not even to
++  # be assembled.
++  ffmpeg_gas_sources -= filter_include(ffmpeg_gas_sources, [ "*neon*" ])
++  ffmpeg_c_sources -= filter_include(ffmpeg_c_sources, [ "*neon*" ])
++}
++
+ # Path to platform configuration files.
+ platform_config_root =
+     "chromium/config/$ffmpeg_branding/$os_config/$ffmpeg_arch"
+diff --git a/third_party/fontconfig/BUILD.gn b/third_party/fontconfig/BUILD.gn
+index ef05877e..d9e11c9b 100644
+--- a/third_party/fontconfig/BUILD.gn
++++ b/third_party/fontconfig/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/rust/rust_bindgen.gni")
+ import("//build/rust/rust_static_library.gni")
+ import("//third_party/fontconfig/fontconfig.gni")
+@@ -160,7 +161,7 @@ if (use_bundled_fontconfig) {
+       ]
+     }
+ 
+-    if (!is_win) {
++    if (!is_win && !is_venetium_symbian) {
+       libs = [ "uuid" ]
+     }
+   }
+diff --git a/third_party/fontconfig/include/meson-config.h b/third_party/fontconfig/include/meson-config.h
+index d9e3d642..1738ded9 100644
+--- a/third_party/fontconfig/include/meson-config.h
++++ b/third_party/fontconfig/include/meson-config.h
+@@ -76,7 +76,9 @@
+ 
+ #define HAVE_INTTYPES_H 1
+ 
++#if !defined(VENETIUM_SYMBIAN)  // (no hard links on FAT)
+ #define HAVE_LINK 1
++#endif
+ 
+ #define HAVE_LOCALTIME_R 1
+ 
+@@ -96,7 +98,9 @@
+ 
+ #define HAVE_RANDOM 1
+ 
++#if !defined(VENETIUM_SYMBIAN)  // (not in musl)
+ #define HAVE_RANDOM_R 1
++#endif
+ 
+ #define HAVE_RAND_R 1
+ 
+diff --git a/third_party/libsync/BUILD.gn b/third_party/libsync/BUILD.gn
+index 2b374e8b..d2e18c01 100644
+--- a/third_party/libsync/BUILD.gn
++++ b/third_party/libsync/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/chromeos/args.gni")
+ import("//build/config/linux/pkg_config.gni")
+ 
+@@ -24,6 +25,13 @@ if (!use_system_libsync) {
+   config("libsync_private_config") {
+     # To suppress the warning caused by strlcpy.
+     cflags = [ "-Wno-implicit-function-declaration" ]
++    if (is_venetium_symbian) {
++      # (What glibc's headers bring in unasked.)
++      cflags += [
++        "-include",
++        "sys/cdefs.h",
++      ]
++    }
+   }
+ 
+   source_set("libsync") {
+diff --git a/third_party/expat/BUILD.gn b/third_party/expat/BUILD.gn
+index 9ad36d41..2bdea1db 100644
+--- a/third_party/expat/BUILD.gn
++++ b/third_party/expat/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/cast.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ 
+@@ -18,7 +19,8 @@ expat_visibility = [
+ # let's not pull it in twice.
+ # Chromecast doesn't ship expat as a system library.
+ # Libfuzzer and AFL need to build library from sources.
+-if (((is_linux && !is_castos) || is_chromeos) && !use_fuzzing_engine) {
++if (((is_linux && !is_castos) || is_chromeos) && !use_fuzzing_engine &&
++    !is_venetium_symbian) {
+   config("expat_config") {
+     libs = [ "expat" ]
+   }
+diff --git a/third_party/libsync/src/include/ndk/sync.h b/third_party/libsync/src/include/ndk/sync.h
+index a786d3ef..c170beec 100644
+--- a/third_party/libsync/src/include/ndk/sync.h
++++ b/third_party/libsync/src/include/ndk/sync.h
+@@ -26,6 +26,7 @@
+ #ifndef ANDROID_SYNC_H
+ #define ANDROID_SYNC_H
+ 
++#include <sys/cdefs.h>
+ #include <stdint.h>
+ 
+ #include <linux/sync_file.h>
+diff --git a/third_party/blink/renderer/modules/webaudio/BUILD.gn b/third_party/blink/renderer/modules/webaudio/BUILD.gn
+index 8fb8758c..3e474ed1 100644
+--- a/third_party/blink/renderer/modules/webaudio/BUILD.gn
++++ b/third_party/blink/renderer/modules/webaudio/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//third_party/blink/renderer/modules/modules.gni")
+ 
+ blink_modules_sources("webaudio") {
+@@ -186,7 +187,7 @@ blink_modules_sources("webaudio") {
+   }
+ 
+   if (current_cpu == "arm64" || current_cpu == "arm64e" ||
+-      current_cpu == "arm") {
++      (current_cpu == "arm" && !is_venetium_symbian)) {
+     sources += [ "cpu/arm/oscillator_kernel_neon.cc" ]
+   }
+   deps = [
+diff --git a/third_party/skia/src/opts/SkRasterPipeline_opts.h b/third_party/skia/src/opts/SkRasterPipeline_opts.h
+index 4ce92e79..e08c6497 100644
+--- a/third_party/skia/src/opts/SkRasterPipeline_opts.h
++++ b/third_party/skia/src/opts/SkRasterPipeline_opts.h
+@@ -130,10 +130,18 @@ namespace SK_OPTS_NS {
+     using U16 = uint16_t;
+     using U8  = uint8_t ;
+ 
++#if defined(VENETIUM_SYMBIAN)  // (functions of the C library there, millions of calls a frame)
++    SI F   min(F a, F b)     { return a < b ? a : b; }
++#else
+     SI F   min(F a, F b)     { return fminf(a,b); }
++#endif
+     SI I32 min(I32 a, I32 b) { return a < b ? a : b; }
+     SI U32 min(U32 a, U32 b) { return a < b ? a : b; }
++#if defined(VENETIUM_SYMBIAN)
++    SI F   max(F a, F b)     { return a > b ? a : b; }
++#else
+     SI F   max(F a, F b)     { return fmaxf(a,b); }
++#endif
+     SI I32 max(I32 a, I32 b) { return a > b ? a : b; }
+     SI U32 max(U32 a, U32 b) { return a > b ? a : b; }
+ 
+@@ -141,7 +149,11 @@ namespace SK_OPTS_NS {
+     SI F   nmad(F f, F m, F a)  { return a-f*m; }
+     SI F   abs_  (F v)          { return fabsf(v); }
+     SI I32 abs_  (I32 v)        { return v < 0 ? -v : v; }
++#if defined(VENETIUM_SYMBIAN)
++    SI F   floor_(F v)          { F whole = (F)(int32_t)v; return whole > v ? whole - 1 : whole; }
++#else
+     SI F   floor_(F v)          { return floorf(v); }
++#endif
+     SI F    ceil_(F v)          { return ceilf(v); }
+     SI F   rcp_approx(F v)      { return 1.0f / v; }  // use rcp_fast instead
+     SI F   rsqrt_approx(F v)    { return 1.0f / sqrtf(v); }

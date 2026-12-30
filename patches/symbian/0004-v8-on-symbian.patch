@@ -1,0 +1,416 @@
+diff --git a/v8/BUILD.gn b/v8/BUILD.gn
+index 5d53f40c..0d41ebde 100644
+--- a/v8/BUILD.gn
++++ b/v8/BUILD.gn
+@@ -1594,14 +1594,15 @@ config("toolchain") {
+   if (v8_current_cpu == "arm") {
+     defines += [
+       "V8_TARGET_ARCH_ARM",
+-
+-      # TODO(arm): Now that we always require v7+ and neon, we can simplify the
+-      #            code and then stop defining these.
+-      "CAN_USE_ARMV7_INSTRUCTIONS",
+-      "CAN_USE_VFP3_INSTRUCTIONS",
+-      "CAN_USE_VFP32DREGS",
+-      "CAN_USE_NEON",
+     ]
++    if (arm_version >= 7) {
++      defines += [
++        "CAN_USE_ARMV7_INSTRUCTIONS",
++        "CAN_USE_VFP3_INSTRUCTIONS",
++        "CAN_USE_VFP32DREGS",
++        "CAN_USE_NEON",
++      ]
++    }
+ 
+     # TODO(infra): Add support for arm_test_noprobe.
+ 
+diff --git a/v8/src/base/platform/platform-posix.cc b/v8/src/base/platform/platform-posix.cc
+index 3d88a3e3..32174153 100644
+--- a/v8/src/base/platform/platform-posix.cc
++++ b/v8/src/base/platform/platform-posix.cc
+@@ -98,6 +98,10 @@ extern int madvise(caddr_t, size_t, int);
+ extern "C" void* __libc_stack_end;
+ #endif
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include <vs_host.h>
++#endif
++
+ namespace v8 {
+ namespace base {
+ 
+@@ -160,6 +164,14 @@ int GetFlagsForMemoryPermission(OS::MemoryPermission access, PageType page_type,
+     flags |= MAP_JIT;
+   }
+ #endif  // V8_OS_DARWIN
++#if defined(VENETIUM_SYMBIAN)
++  // Symbian has memory for generated code apart from other memory.
++  if (access == OS::MemoryPermission::kNoAccessWillJitLater ||
++      access == OS::MemoryPermission::kReadExecute ||
++      access == OS::MemoryPermission::kReadWriteExecute) {
++    flags |= VS_MAP_CODE;
++  }
++#endif
+   return flags;
+ }
+ 
+diff --git a/v8/src/base/platform/yield-processor.h b/v8/src/base/platform/yield-processor.h
+index 0585bfee..8932db13 100644
+--- a/v8/src/base/platform/yield-processor.h
++++ b/v8/src/base/platform/yield-processor.h
+@@ -42,7 +42,11 @@
+ #define YIELD_PROCESSOR __asm__ __volatile__("pause")
+ #elif defined(V8_HOST_ARCH_ARM64) || \
+     (defined(V8_HOST_ARCH_ARM) && __ARM_ARCH >= 6)
++#if defined(__ARM_ARCH) && __ARM_ARCH < 7
++#define YIELD_PROCESSOR __asm__ __volatile__("yield" ::: "memory")
++#else
+ #define YIELD_PROCESSOR __asm__ __volatile__("isb" ::: "memory")
++#endif
+ #elif defined(V8_HOST_ARCH_MIPS64EL) && __mips_isa_rev >= 2
+ // Don't bother doing using .word here since r2 is the lowest supported mips64
+ // that Chromium supports.
+diff --git a/v8/src/codegen/arm/cpu-arm.cc b/v8/src/codegen/arm/cpu-arm.cc
+index bd2c01f1..2871f28d 100644
+--- a/v8/src/codegen/arm/cpu-arm.cc
++++ b/v8/src/codegen/arm/cpu-arm.cc
+@@ -25,6 +25,12 @@
+ #include <libkern/OSCacheControl.h>
+ #endif
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include <vs_host.h>
++extern "C" long vs_syscall(long n, long a, long b, long c, long d, long e,
++                           long f);
++#endif
++
+ namespace v8 {
+ namespace internal {
+ 
+@@ -41,6 +47,9 @@ V8_NOINLINE void CpuFeatures::FlushICache(void* start, size_t size) {
+ #elif V8_OS_DARWIN
+   // iOS on 32-bit ARM: the system's own, as on arm64.
+   sys_icache_invalidate(start, size);
++#elif defined(VENETIUM_SYMBIAN)
++  vs_syscall(VS_SYS_cacheflush, reinterpret_cast<long>(start), size, 0, 0, 0,
++             0);
+ #else
+   register uint32_t beg asm("r0") = reinterpret_cast<uint32_t>(start);
+   register uint32_t end asm("r1") = beg + size;
+diff --git a/v8/src/flags/flag-definitions.h b/v8/src/flags/flag-definitions.h
+index c544cadf..216e3c7b 100644
+--- a/v8/src/flags/flag-definitions.h
++++ b/v8/src/flags/flag-definitions.h
+@@ -993,7 +993,13 @@ DEFINE_BOOL(jitless, V8_LITE_MODE_BOOL,
+ 
+ // 32-bit iOS on a kernel that makes no page writable and executable at once
+ // but for the one region a process may map with MAP_JIT (code-range.h).
+-DEFINE_SIZE_T(jit_region_mb, 0,
++#if defined(VENETIUM_SYMBIAN)
++// (Symbian: a chunk made for code, which grows from its start.)
++#define JIT_REGION_MB 12
++#else
++#define JIT_REGION_MB 0
++#endif
++DEFINE_SIZE_T(jit_region_mb, JIT_REGION_MB,
+               "32-bit iOS: put all the process's generated code in one "
+               "MAP_JIT region of this many MB (0: none)")
+ 
+diff --git a/v8/src/heap/code-range.cc b/v8/src/heap/code-range.cc
+index 87b6d15a..596a7647 100644
+--- a/v8/src/heap/code-range.cc
++++ b/v8/src/heap/code-range.cc
+@@ -18,7 +18,7 @@
+ #include "src/heap/heap-inl.h"
+ #include "src/utils/allocation.h"
+ 
+-#if V8_OS_IOS && V8_HOST_ARCH_32_BIT
++#if (V8_OS_IOS || defined(VENETIUM_SYMBIAN)) && V8_HOST_ARCH_32_BIT
+ #include <mach/vm_statistics.h>
+ #include <sys/mman.h>
+ 
+@@ -29,6 +29,11 @@
+ #include "src/diagnostics/unwinding-info-win64.h"
+ #endif  // V8_OS_WIN64
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include <sys/mman.h>
++#include <vs_host.h>
++#endif
++
+ namespace v8 {
+ namespace internal {
+ 
+@@ -146,7 +151,7 @@ void CodeRangeAddressHint::NotifyFreedCodeRange(Address code_range_start,
+   recently_freed_[code_range_size].push_back(code_range_start);
+ }
+ 
+-#if V8_OS_IOS && V8_HOST_ARCH_32_BIT
++#if (V8_OS_IOS || defined(VENETIUM_SYMBIAN)) && V8_HOST_ARCH_32_BIT
+ namespace {
+ 
+ #ifndef MAP_JIT
+@@ -162,7 +167,13 @@ class JitRegionPageAllocator final : public base::PageAllocator {
+     if (access == kNoAccess || access == kNoAccessWillJitLater) {
+       return DiscardSystemPages(address, size);
+     }
++#if defined(VENETIUM_SYMBIAN)
++    // The region is backed by memory from its start to here, from now on.
++    return base::PageAllocator::SetPermissions(address, size,
++                                               kReadWriteExecute);
++#else
+     return true;
++#endif
+   }
+ 
+   bool DecommitPages(void* address, size_t size) override {
+@@ -183,9 +194,15 @@ bool JitRegion::Reserve(size_t size) {
+   // (Writable and executable now, as the kernel maps such a region only
+   // so; not at a fixed address, which MAP_JIT refuses; tagged as V8's
+   // other pages are.)
++#if defined(VENETIUM_SYMBIAN)
++  // (Addresses only: memory comes with the pages, code-range.h.)
++  void* mapped = mmap(nullptr, size + alignment, PROT_NONE,
++                      MAP_PRIVATE | MAP_ANON | VS_MAP_CODE, -1, 0);
++#else
+   void* mapped =
+       mmap(nullptr, size + alignment, PROT_READ | PROT_WRITE | PROT_EXEC,
+            MAP_PRIVATE | MAP_ANON | MAP_JIT, VM_MAKE_TAG(255), 0);
++#endif
+   if (mapped == MAP_FAILED) {
+     return false;
+   }
+@@ -203,7 +220,7 @@ bool JitRegion::Reserve(size_t size) {
+ v8::PageAllocator* JitRegion::page_allocator() {
+   return g_jit_region_allocator;
+ }
+-#endif  // V8_OS_IOS && V8_HOST_ARCH_32_BIT
++#endif  // (V8_OS_IOS || VENETIUM_SYMBIAN) && V8_HOST_ARCH_32_BIT
+ 
+ CodeRange::~CodeRange() { Free(); }
+ 
+diff --git a/v8/src/heap/code-range.h b/v8/src/heap/code-range.h
+index f737e11c..04697624 100644
+--- a/v8/src/heap/code-range.h
++++ b/v8/src/heap/code-range.h
+@@ -182,7 +182,7 @@ class CodeRange final : public VirtualMemoryCage {
+ #endif
+ };
+ 
+-#if V8_OS_IOS && V8_HOST_ARCH_32_BIT
++#if (V8_OS_IOS || defined(VENETIUM_SYMBIAN)) && V8_HOST_ARCH_32_BIT
+ // 32-bit iOS on a kernel that keeps every page writable or executable, not
+ // both, as Apple's does (the jailbreaks of iOS 8 and later patch it so far
+ // for their own code only), but for one region a process with the
+@@ -204,7 +204,7 @@ class V8_EXPORT_PRIVATE JitRegion final : public AllStatic {
+   // The code pages' allocator, or nullptr without a region.
+   static v8::PageAllocator* page_allocator();
+ };
+-#endif  // V8_OS_IOS && V8_HOST_ARCH_32_BIT
++#endif  // (V8_OS_IOS || VENETIUM_SYMBIAN) && V8_HOST_ARCH_32_BIT
+ 
+ }  // namespace internal
+ }  // namespace v8
+diff --git a/v8/src/heap/heap.cc b/v8/src/heap/heap.cc
+index 0d04480b..b96f2314 100644
+--- a/v8/src/heap/heap.cc
++++ b/v8/src/heap/heap.cc
+@@ -5797,7 +5797,7 @@ void Heap::SetUp(LocalHeap* main_thread_local_heap) {
+     code_page_allocator = code_range_->page_allocator();
+   } else {
+     code_page_allocator = isolate_->page_allocator();
+-#if V8_OS_IOS && V8_HOST_ARCH_32_BIT
++#if (V8_OS_IOS || defined(VENETIUM_SYMBIAN)) && V8_HOST_ARCH_32_BIT
+     // (Every isolate's code in the process's one MAP_JIT region, where it
+     // has one: code-range.h.)
+     if (v8::PageAllocator* jit_region = JitRegion::page_allocator()) {
+diff --git a/v8/src/init/v8.cc b/v8/src/init/v8.cc
+index fd87d1a9..3eb1e201 100644
+--- a/v8/src/init/v8.cc
++++ b/v8/src/init/v8.cc
+@@ -180,7 +180,7 @@ void V8::Initialize() {
+   // it can apply to flag contradictions.
+   base::g_abort_mode = ChooseAbortMode();
+ 
+-#if V8_OS_IOS && V8_HOST_ARCH_32_BIT
++#if (V8_OS_IOS || defined(VENETIUM_SYMBIAN)) && V8_HOST_ARCH_32_BIT
+   // All code in one MAP_JIT region where asked for (code-range.h); where
+   // it cannot be mapped, no code at all (before the implications, which
+   // --jitless has many of).
+diff --git a/v8/src/base/platform/platform-posix.cc b/v8/src/base/platform/platform-posix.cc
+index 32174153..09d8619a 100644
+--- a/v8/src/base/platform/platform-posix.cc
++++ b/v8/src/base/platform/platform-posix.cc
+@@ -640,7 +640,12 @@ bool OS::RecommitPages(void* address, size_t size, MemoryPermission access) {
+   while (madvise(address, size, MADV_FREE_REUSE) == -1 && errno == EAGAIN) {
+   }
+ #endif  // defined(V8_OS_DARWIN)
++#if defined(VENETIUM_SYMBIAN)
++  // (DecommitPages gave the memory back; nothing comes at a touch.)
++  return SetPermissions(address, size, access);
++#else
+   return true;
++#endif
+ }
+ 
+ // static
+diff --git a/v8/src/heap/code-range.cc b/v8/src/heap/code-range.cc
+index 596a7647..f5deaa58 100644
+--- a/v8/src/heap/code-range.cc
++++ b/v8/src/heap/code-range.cc
+@@ -18,7 +18,7 @@
+ #include "src/heap/heap-inl.h"
+ #include "src/utils/allocation.h"
+ 
+-#if (V8_OS_IOS || defined(VENETIUM_SYMBIAN)) && V8_HOST_ARCH_32_BIT
++#if V8_OS_IOS && V8_HOST_ARCH_32_BIT
+ #include <mach/vm_statistics.h>
+ #include <sys/mman.h>
+ 
+@@ -32,6 +32,9 @@
+ #if defined(VENETIUM_SYMBIAN)
+ #include <sys/mman.h>
+ #include <vs_host.h>
++
++#include "src/base/bounded-page-allocator.h"
++#include "src/base/page-allocator.h"
+ #endif
+ 
+ namespace v8 {
+@@ -179,6 +182,12 @@ class JitRegionPageAllocator final : public base::PageAllocator {
+   bool DecommitPages(void* address, size_t size) override {
+     return DiscardSystemPages(address, size);
+   }
++
++#if defined(VENETIUM_SYMBIAN)
++  bool RecommitPages(void* address, size_t size, Permission access) override {
++    return SetPermissions(address, size, access);
++  }
++#endif
+ };
+ 
+ base::BoundedPageAllocator* g_jit_region_allocator = nullptr;
+diff --git a/v8/src/codegen/compiler.cc b/v8/src/codegen/compiler.cc
+index fd160573..fb730267 100644
+--- a/v8/src/codegen/compiler.cc
++++ b/v8/src/codegen/compiler.cc
+@@ -1965,7 +1965,9 @@ namespace {
+ // How much of its stack V8 may use on a thread that is not the isolate's own.
+ // (Venetium's threads have 512 KB on 32-bit iOS.)
+ constexpr int BackgroundStackSizeKB(int stack_size) {
+-#if defined(V8_TARGET_OS_IOS) && V8_HOST_ARCH_32_BIT
++#if defined(VENETIUM_SYMBIAN)
++  return stack_size < 100 ? stack_size : 100;
++#elif defined(V8_TARGET_OS_IOS) && V8_HOST_ARCH_32_BIT
+   return stack_size < 400 ? stack_size : 400;
+ #else
+   return stack_size;
+diff --git a/v8/src/execution/local-isolate.cc b/v8/src/execution/local-isolate.cc
+index 4e3b89f9..69d6ca00 100644
+--- a/v8/src/execution/local-isolate.cc
++++ b/v8/src/execution/local-isolate.cc
+@@ -20,7 +20,9 @@ namespace {
+ // How much of its stack V8 may use on a thread that is not the isolate's own.
+ // (Venetium's threads have 512 KB on 32-bit iOS.)
+ constexpr int BackgroundStackSizeKB(int stack_size) {
+-#if defined(V8_TARGET_OS_IOS) && V8_HOST_ARCH_32_BIT
++#if defined(VENETIUM_SYMBIAN)
++  return stack_size < 100 ? stack_size : 100;
++#elif defined(V8_TARGET_OS_IOS) && V8_HOST_ARCH_32_BIT
+   return stack_size < 400 ? stack_size : 400;
+ #else
+   return stack_size;
+diff --git a/v8/src/api/api.cc b/v8/src/api/api.cc
+index dd65ae15..b9f97c1a 100644
+--- a/v8/src/api/api.cc
++++ b/v8/src/api/api.cc
+@@ -12758,3 +12758,27 @@ std::string SourceLocation::ToString() const {
+ #ifdef ENABLE_SLOW_DCHECKS
+ EXPORT_CONTEXTUAL_VARIABLE(i::StackAllocatedCheck)
+ #endif
++
++#if defined(VENETIUM_SYMBIAN) && !V8_ENABLE_WEBASSEMBLY
++// Blink's streaming of a module source wants these also where there is no wasm:
++// what comes out of it there is an error.
++#include "include/v8-wasm.h"
++namespace v8 {
++class WasmModuleCompilation::Impl {};
++WasmModuleCompilation::WasmModuleCompilation() = default;
++WasmModuleCompilation::~WasmModuleCompilation() = default;
++void WasmModuleCompilation::OnBytesReceived(const uint8_t*, size_t) {}
++void WasmModuleCompilation::Finish(
++    Isolate* isolate, const ModuleCachingCallback&,
++    const std::function<void(std::variant<Local<WasmModuleObject>, Local<Value>>)>&
++        resolution_callback) {
++  resolution_callback(Exception::Error(
++      String::NewFromUtf8Literal(isolate, "WebAssembly is not available")));
++}
++void WasmModuleCompilation::Abort() {}
++void WasmModuleCompilation::SetHasCompiledModuleBytes() {}
++void WasmModuleCompilation::SetMoreFunctionsCanBeSerializedCallback(
++    std::function<void(CompiledWasmModule)>) {}
++void WasmModuleCompilation::SetUrl(const char*, size_t) {}
++}  // namespace v8
++#endif
+diff --git a/v8/include/v8-outer-script.h b/v8/include/v8-outer-script.h
+index 093af3c7..bedcdd61 100644
+--- a/v8/include/v8-outer-script.h
++++ b/v8/include/v8-outer-script.h
+@@ -22,6 +22,14 @@ class Isolate;
+  */
+ V8_EXPORT bool PrepareOuterScriptForInterrupt(Isolate* isolate);
+ 
++/**
++ * Venetium. A whole collection, of V8's heap and the embedder's, now and as far
++ * as it goes. The caller is a task of its own, not one within another: nothing
++ * on the stack is taken for an object, as MemoryPressureNotification() has to do.
++ * What an address left there by chance holds may be a whole page.
++ */
++V8_EXPORT void CollectAllWithoutStack(Isolate* isolate);
++
+ }  // namespace v8
+ 
+ #endif  // INCLUDE_V8_OUTER_SCRIPT_H_
+diff --git a/v8/src/api/api.cc b/v8/src/api/api.cc
+index b9f97c1a..0e19fc97 100644
+--- a/v8/src/api/api.cc
++++ b/v8/src/api/api.cc
+@@ -10058,6 +10058,19 @@ bool Isolate::HasPendingBackgroundTasks() {
+ #endif  // V8_ENABLE_WEBASSEMBLY
+ }
+ 
++void CollectAllWithoutStack(Isolate* v8_isolate) {
++  i::Heap* heap = reinterpret_cast<i::Isolate*>(v8_isolate)->heap();
++  i::EmbedderStackStateScope stack_scope(
++      heap, i::EmbedderStackStateOrigin::kExplicitInvocation,
++      StackState::kNoHeapPointers);
++  heap->PreciseCollectAllGarbage(i::GCFlag::kReduceMemoryFootprint,
++                                 i::GarbageCollectionReason::kMemoryPressure,
++                                 kGCCallbackFlagCollectAllAvailableGarbage);
++  // Else what is found to be garbage goes bit by bit, in tasks that a busy
++  // page's come before.
++  heap->CompleteSweepingFull(i::CompleteSweepingReason::kMajorGC);
++}
++
+ void Isolate::RequestGarbageCollectionForTesting(GarbageCollectionType type) {
+   Utils::ApiCheck(i::v8_flags.expose_gc,
+                   "v8::Isolate::RequestGarbageCollectionForTesting",
+diff --git a/v8/src/heap/heap.cc b/v8/src/heap/heap.cc
+index b96f2314..2b5f72e1 100644
+--- a/v8/src/heap/heap.cc
++++ b/v8/src/heap/heap.cc
+@@ -5541,6 +5541,13 @@ bool Heap::ShouldExpandYoungGenerationOnSlowAllocation(size_t allocation_size) {
+     return false;
+   }
+ 
++#if defined(VENETIUM_SYMBIAN)
++  // On an ARM11 marking in steps takes so long that a busy page got 25 MB of new
++  // space meanwhile, a fifth of what an E7 has. The collection is brought to its
++  // end instead: the page waits for that, its scrolling does not.
++  if (new_space() && new_space()->Size() > 4 * MB) return false;
++#endif
++
+   if (incremental_marking()->IsMajorMarking() &&
+       !AllocationLimitOvershotByLargeMargin()) {
+     // Allocate a new page during full GC incremental marking to avoid

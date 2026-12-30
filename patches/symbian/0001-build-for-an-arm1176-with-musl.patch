@@ -1,0 +1,411 @@
+diff --git a/build/config/BUILD.gn b/build/config/BUILD.gn
+index 72ccd082..238c12a7 100644
+--- a/build/config/BUILD.gn
++++ b/build/config/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/c++/c++.gni")
+ import("//build/config/cast.gni")
+ import("//build/config/chrome_build.gni")
+@@ -209,6 +210,12 @@ config("default_libs") {
+     # Targets should choose to explicitly link frameworks they require. Since
+     # linking can have run-time side effects, nothing should be listed here.
+     libs = []
++  } else if (is_venetium_symbian) {
++    # musl's libc.a is all of them.
++    libs = [
++      "$venetium_symbian_sysroot/lib/libc.a",
++      "$venetium_symbian_sysroot/lib/libclang_rt.builtins.a",
++    ]
+   } else if (is_linux || is_chromeos) {
+     libs = [
+       "dl",
+diff --git a/build/config/arm.gni b/build/config/arm.gni
+index cf211134..66dc1401 100644
+--- a/build/config/arm.gni
++++ b/build/config/arm.gni
+@@ -43,7 +43,16 @@ if (current_cpu == "arm" || v8_current_cpu == "arm") {
+          arm_float_abi == "soft" || arm_float_abi == "softfp")
+ 
+   if (arm_version == 6) {
+-    assert(false, "arm_version must be >= 7")
++    # An ARM1176: ARMv6K with VFPv2, no Thumb-2, no NEON.
++    if (arm_arch == "") {
++      arm_arch = "armv6kz"
++    }
++    if (arm_float_abi == "") {
++      arm_float_abi = "softfp"
++    }
++    arm_fpu = "vfpv2"
++    arm_use_neon = false
++    arm_use_thumb = false
+   } else if (arm_version == 7) {
+     if (arm_arch == "") {
+       arm_arch = "armv7-a"
+diff --git a/build/config/clang/BUILD.gn b/build/config/clang/BUILD.gn
+index c38670a2..6911f223 100644
+--- a/build/config/clang/BUILD.gn
++++ b/build/config/clang/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/pch.gni")
+ import("//build/config/rust.gni")
+ import("clang.gni")
+@@ -237,6 +238,13 @@ template("clang_lib") {
+       _clang_lib_dir = "$clang_base_path/lib/clang/$clang_version/lib"
+       _lib_file = "${_prefix}clang_rt.${_libname}${_suffix}.${_ext}"
+       libs = [ "$_clang_lib_dir/$_dir/$_lib_file" ]
++      if (is_venetium_symbian) {
++        libs = []
++        if (_libname == "builtins") {
++          libs = []
++          libs = [ "$venetium_symbian_sysroot/lib/libclang_rt.builtins.a" ]
++        }
++      }
+     }
+   }
+ }
+diff --git a/build/config/compiler/BUILD.gn b/build/config/compiler/BUILD.gn
+index 8c39c875..dbddcde9 100644
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -22,6 +22,7 @@ import("//build/config/rust.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+ import("//build/config/ui.gni")
+ import("//build/config/unwind.gni")
++import("//build/config/venetium_symbian.gni")
+ import("//build/toolchain/rbe.gni")
+ import("//build/toolchain/toolchain.gni")
+ import("//build_overrides/build.gni")
+@@ -528,7 +529,18 @@ config("compiler") {
+ 
+   # Linux/Android/Fuchsia common flags setup.
+   # ---------------------------------
+-  if (is_linux || is_chromeos || is_android || is_fuchsia) {
++  if (is_venetium_symbian) {
++    # The image's two parts are placed apart from each other, so nothing may
++    # find one from where it stands in the other: addresses are constants, which
++    # the loader sets right.
++    asmflags += [ "-fno-pic" ]
++    cflags += [
++      "-fno-pic",
++      "-fno-pie",
++    ]
++    rustflags += [ "-Crelocation-model=static" ]
++    defines += [ "VENETIUM_SYMBIAN=1" ]
++  } else if (is_linux || is_chromeos || is_android || is_fuchsia) {
+     asmflags += [ "-fPIC" ]
+     cflags += [ "-fPIC" ]
+     ldflags += [ "-fPIC" ]
+@@ -1608,7 +1620,7 @@ config("rustc_revision") {
+ 
+ config("compiler_arm_fpu") {
+   if (current_cpu == "arm" && !is_ios) {
+-    cflags = [ "-mfpu=neon" ]
++    cflags = [ "-mfpu=$arm_fpu" ]
+     if (!arm_use_thumb) {
+       cflags += [ "-marm" ]
+     }
+diff --git a/build/config/compiler_cpu_abi.gn b/build/config/compiler_cpu_abi.gn
+index ae62bab5..5c79345f 100644
+--- a/build/config/compiler_cpu_abi.gn
++++ b/build/config/compiler_cpu_abi.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/chromeos/args.gni")
++import("//build/config/venetium_symbian.gni")
+ import("//build/toolchain/toolchain.gni")
+ 
+ if (current_cpu == "arm" || current_cpu == "arm64") {
+@@ -74,7 +75,16 @@ if ((is_posix && !is_apple) || is_fuchsia) {
+       "-msse3",
+     ]
+   } else if (current_cpu == "arm") {
+-    if (is_clang && !is_android && !is_chromeos_device) {
++    if (is_venetium_symbian) {
++      cpu_abi_cflags += [
++        "--target=arm-linux-musleabi",
++        "-mtune=arm1176jzf-s",
++
++        # The thread's pointer comes from a function of musl's (libc/).
++        "-mtp=soft",
++      ]
++      cpu_abi_ldflags += [ "--target=arm-linux-musleabi" ]
++    } else if (is_clang && !is_android && !is_chromeos_device) {
+       cpu_abi_cflags += [ "--target=arm-linux-gnueabihf" ]
+       cpu_abi_ldflags += [ "--target=arm-linux-gnueabihf" ]
+     }
+diff --git a/build/config/gcc/BUILD.gn b/build/config/gcc/BUILD.gn
+index a659210b..7c8c66eb 100644
+--- a/build/config/gcc/BUILD.gn
++++ b/build/config/gcc/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/c++/c++.gni")
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+@@ -94,6 +95,20 @@ if (is_component_build && !is_android) {
+ config("executable_config") {
+   configs = executable_and_shared_library_configs_
+   ldflags = [ "-pie" ]
++  if (is_venetium_symbian) {
++    # The engine's image (libc/image.ld of venetium-symbian): two parts and the
++    # places of all addresses in them.
++    ldflags = []
++    ldflags = [
++      "-nostdlib",
++      "-Wl,-pie",
++      "-Wl,--no-dynamic-linker",
++      "-Wl,-z,notext",
++      "-Wl,-z,norelro",
++      "-Wl,-T," +
++          rebase_path(venetium_symbian_image_script, root_build_dir),
++    ]
++  }
+   if (is_android) {
+     ldflags += [
+       "-Bdynamic",
+diff --git a/build/config/rust.gni b/build/config/rust.gni
+index ca01ba7d..c434bb8c 100644
+--- a/build/config/rust.gni
++++ b/build/config/rust.gni
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/chrome_build.gni")
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+@@ -236,6 +237,9 @@ if (is_linux || is_chromeos) {
+       # targets in fact target Thumb, see:
+       # https://github.com/rust-lang/rust/issues/44722
+       rust_abi_target = "thumbv7neon-unknown-linux-gnueabi" + float_suffix
++    } else if (is_venetium_symbian) {
++      rust_abi_target = "arm1176-linux-musleabi"
++      rust_abi_target_spec = "//build/rust/targets/arm1176-linux-musleabi.json"
+     } else {
+       rust_abi_target = "arm-unknown-linux-gnueabi" + float_suffix
+     }
+diff --git a/build/config/venetium_symbian.gni b/build/config/venetium_symbian.gni
+new file mode 100644
+index 00000000..8b4b20aa
+--- /dev/null
++++ b/build/config/venetium_symbian.gni
+@@ -0,0 +1,18 @@
++# Copyright 2026 The Venetium-symbian Authors.
++
++declare_args() {
++  # The engine for Symbian phones: a "Linux" of musl and nothing else, whose
++  # calls of the system go to the program that loads the engine
++  # (//venetium_symbian). For an ARM1176: args.gn sets arm_version = 6.
++  venetium_symbian = false
++
++  # Where that musl, its headers and compiler-rt's builtins are.
++  venetium_symbian_sysroot = ""
++
++  # The linker script that lays out the engine's image.
++  venetium_symbian_image_script = ""
++}
++
++# (Not for the programs that the build itself runs.)
++is_venetium_symbian =
++    venetium_symbian && current_os == "linux" && current_cpu == "arm"
+diff --git a/build/rust/known-target-triples.txt b/build/rust/known-target-triples.txt
+index b5d85cc3..43936cc0 100644
+--- a/build/rust/known-target-triples.txt
++++ b/build/rust/known-target-triples.txt
+@@ -44,3 +44,4 @@ x86_64-unknown-fuchsia
+ x86_64-unknown-linux-gnu
+ powerpc64le-unknown-linux-gnu
+ s390x-unknown-linux-gnu
++arm1176-linux-musleabi
+diff --git a/build/rust/targets/arm1176-linux-musleabi.json b/build/rust/targets/arm1176-linux-musleabi.json
+new file mode 100644
+index 00000000..98199aea
+--- /dev/null
++++ b/build/rust/targets/arm1176-linux-musleabi.json
+@@ -0,0 +1,35 @@
++{
++  "abi": "eabi",
++  "arch": "arm",
++  "cpu": "arm1176jzf-s",
++  "crt-objects-fallback": "false",
++  "crt-static-default": true,
++  "crt-static-respected": true,
++  "data-layout": "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64",
++  "default-uwtable": false,
++  "dynamic-linking": false,
++  "env": "musl",
++  "features": "+strict-align,+v6,+v6k,+vfp2",
++  "has-rpath": false,
++  "has-thread-local": true,
++  "linker-flavor": "gnu-cc",
++  "llvm-floatabi": "soft",
++  "llvm-target": "arm-unknown-linux-musleabi",
++  "max-atomic-width": 64,
++  "metadata": {
++    "description": "ARM1176 with musl, for Venetium on Symbian",
++    "host_tools": false,
++    "std": true,
++    "tier": 3
++  },
++  "os": "linux",
++  "panic-strategy": "abort",
++  "position-independent-executables": false,
++  "relocation-model": "static",
++  "relro-level": "off",
++  "target-family": [
++    "unix"
++  ],
++  "target-mcount": "\u0001mcount",
++  "target-pointer-width": 32
++}
+diff --git a/buildtools/third_party/libc++/__config_site b/buildtools/third_party/libc++/__config_site
+index a9ab1614..60dc90f4 100644
+--- a/buildtools/third_party/libc++/__config_site
++++ b/buildtools/third_party/libc++/__config_site
+@@ -29,8 +29,12 @@
+ #ifdef ANDROID_HOST_MUSL
+ #define _LIBCPP_HAS_MUSL_LIBC 1
+ #else
++#if defined(VENETIUM_SYMBIAN)
++#define _LIBCPP_HAS_MUSL_LIBC 1
++#else
+ #define _LIBCPP_HAS_MUSL_LIBC 0
+ #endif
++#endif
+ 
+ #ifdef _WIN32
+ #define _LIBCPP_HAS_THREAD_API_PTHREAD 0
+diff --git a/build/config/BUILD.gn b/build/config/BUILD.gn
+index 238c12a7..7e51b7dd 100644
+--- a/build/config/BUILD.gn
++++ b/build/config/BUILD.gn
+@@ -211,11 +211,10 @@ config("default_libs") {
+     # linking can have run-time side effects, nothing should be listed here.
+     libs = []
+   } else if (is_venetium_symbian) {
+-    # musl's libc.a is all of them.
+-    libs = [
+-      "$venetium_symbian_sysroot/lib/libc.a",
+-      "$venetium_symbian_sysroot/lib/libclang_rt.builtins.a",
+-    ]
++    # musl's libc.a is all of them: //build/config/gcc:executable_config.
++    # (As libs they would be inputs of every static library, and each change
++    # of them would build half of Chromium again.)
++    libs = []
+   } else if (is_linux || is_chromeos) {
+     libs = [
+       "dl",
+diff --git a/build/config/clang/BUILD.gn b/build/config/clang/BUILD.gn
+index 6911f223..57d72020 100644
+--- a/build/config/clang/BUILD.gn
++++ b/build/config/clang/BUILD.gn
+@@ -239,11 +239,8 @@ template("clang_lib") {
+       _lib_file = "${_prefix}clang_rt.${_libname}${_suffix}.${_ext}"
+       libs = [ "$_clang_lib_dir/$_dir/$_lib_file" ]
+       if (is_venetium_symbian) {
++        # (Named at the link alone, //build/config/gcc:executable_config.)
+         libs = []
+-        if (_libname == "builtins") {
+-          libs = []
+-          libs = [ "$venetium_symbian_sysroot/lib/libclang_rt.builtins.a" ]
+-        }
+       }
+     }
+   }
+diff --git a/build/config/gcc/BUILD.gn b/build/config/gcc/BUILD.gn
+index 7c8c66eb..f14ab0b6 100644
+--- a/build/config/gcc/BUILD.gn
++++ b/build/config/gcc/BUILD.gn
+@@ -105,8 +105,14 @@ config("executable_config") {
+       "-Wl,--no-dynamic-linker",
+       "-Wl,-z,notext",
+       "-Wl,-z,norelro",
++
++      # Nothing looks for a function of the engine's by its name, so what
++      # nobody calls can go (-rdynamic would keep it).
++      "-Wl,--no-export-dynamic",
+       "-Wl,-T," +
+           rebase_path(venetium_symbian_image_script, root_build_dir),
++      "$venetium_symbian_sysroot/lib/libc.a",
++      "$venetium_symbian_sysroot/lib/libclang_rt.builtins.a",
+     ]
+   }
+   if (is_android) {
+diff --git a/buildtools/third_party/libc++/BUILD.gn b/buildtools/third_party/libc++/BUILD.gn
+index a5449666..3624a6cc 100644
+--- a/buildtools/third_party/libc++/BUILD.gn
++++ b/buildtools/third_party/libc++/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/c++/c++.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+ import("//build/toolchain/toolchain.gni")
+@@ -24,7 +25,7 @@ config("config") {
+       # in its implementation.
+       "-Wno-macro-redefined",
+     ]
+-  } else {
++  } else if (!is_venetium_symbian) {
+     cflags += [ "-fPIC" ]
+   }
+ 
+diff --git a/build/rust/rust_bindgen_generator.gni b/build/rust/rust_bindgen_generator.gni
+index 57167634..943141fa 100644
+--- a/build/rust/rust_bindgen_generator.gni
++++ b/build/rust/rust_bindgen_generator.gni
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/clang/clang.gni")
+ import("//build/config/rust.gni")
+ import("//build/config/sysroot.gni")
+@@ -240,6 +241,11 @@ template("rust_bindgen_generator") {
+       "-resource-dir",
+       clang_resource_dir,
+     ]
++    if (is_venetium_symbian) {
++      # (libclang takes a GCC of the build machine's for the target's, and that
++      # one's glibc for the C library.)
++      args += [ "--gcc-toolchain=$venetium_symbian_sysroot" ]
++    }
+ 
+     if (is_win) {
+       # On Windows we fall back to using system headers from a sysroot from
+diff --git a/build/config/gcc/BUILD.gn b/build/config/gcc/BUILD.gn
+index f14ab0b6..0ae9d848 100644
+--- a/build/config/gcc/BUILD.gn
++++ b/build/config/gcc/BUILD.gn
+@@ -111,8 +111,13 @@ config("executable_config") {
+       "-Wl,--no-export-dynamic",
+       "-Wl,-T," +
+           rebase_path(venetium_symbian_image_script, root_build_dir),
+-      "$venetium_symbian_sysroot/lib/libc.a",
+-      "$venetium_symbian_sysroot/lib/libclang_rt.builtins.a",
++      "-L$venetium_symbian_sysroot/lib",
++    ]
++
++    # Last on the line: what Chromium has itself (malloc) is Chromium's.
++    libs = [
++      "c",
++      "clang_rt.builtins",
+     ]
+   }
+   if (is_android) {

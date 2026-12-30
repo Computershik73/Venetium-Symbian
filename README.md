@@ -6,29 +6,65 @@ of 2010 to 2012. It is [Venetium](https://github.com/hamed7ir/venetium)
 (Chromium for 32-bit ARM Windows tablets) brought to Symbian, after
 [Venetium-iOS](https://github.com/Computershik73/Venetium-iOS) and
 [venetium-w10m](https://github.com/Computershik73/venetium-w10m), with the
-interface of the iOS port.
+interface of the iOS port: Chrome for iOS as it was on iOS 6.
 
-> **Status: early.** It runs on one phone so far, a Nokia E7 (Symbian Belle
-> Refresh, 256 MB of memory, one ARMv6 core). Symbian Anna and other phones have
-> not been tried yet. There is no package to download yet.
+> **Status: early.** It has run on one phone so far, a Nokia E7 (Symbian Belle
+> Refresh, 256 MB of memory, one ARMv6 core). There Wikipedia, habr.com, 4pda.to,
+> ixbt.com, Hacker News and today's reddit.com open and scroll. Symbian Anna and
+> other phones have not been tried: how it does on yours is worth telling.
 
 ## What it does
 
-- Chrome's interface of the iOS 6 days: tabs as a stack of cards, an address bar
-  that searches and suggests, a new tab page with the sites visited most, history,
-  bookmarks, find in page, settings, a black theme, 30 languages.
-- Blink and V8 with its JIT, on an ARMv6 processor.
-- Pages put together by the phone's graphics chip (OpenGL ES 2.0).
-- A built-in ad and tracker blocker (EasyList and EasyPrivacy).
-- Certificates checked with the Chrome Root Store.
+- **Chrome's interface**: tabs as a stack of cards; an address bar that takes
+  addresses and words to search for, with suggestions; a new tab page with the
+  sites visited most; bookmarks, history, recent tabs, find in page, desktop
+  site, share; settings, a black theme, the address bar at the bottom.
+- **30 interface languages**, the phone's or one chosen.
+- **Blink and V8 with its JIT** on an ARMv6 processor (no NEON, no Thumb-2).
+- **The graphics chip** puts the pages together (OpenGL ES 2.0).
+- **A built-in ad and tracker blocker** (EasyList and EasyPrivacy).
+- **Certificates** checked with the Chrome Root Store.
+- **Updates from here**: a newer release is told of at each start, fetched only
+  when one says so, to the disk one chooses, compared with its SHA-256, and given
+  to the phone's own installer.
 
-## What it needs
+## Install
 
-- A phone with Symbian Belle (or Anna, not tried) that installs unsigned packages.
-- About 105 MB free on the disk **C:**. Venetium is installed there and nowhere
-  else: Symbian reads a program's code piece by piece from C: only, and from any
-  other disk it would have to fit into the memory whole.
+- A phone with Symbian Belle (or Anna, not tried) that installs **unsigned**
+  packages; or sign the package with a certificate of your own.
+- **105 MB free on disk C:**. Venetium is installed there and nowhere else:
+  Symbian reads a program's code piece by piece from C: only, and from any other
+  disk all of it would have to fit into the memory. An update needs as much once
+  more while it is installed: the old version goes last.
+- `Venetium_….sis` from the [releases](https://github.com/Computershik73/Venetium-Symbian/releases).
+
+Tabs, history and settings are in `C:\Data\Venetium`, the log is
+`E:\Venetium\venetium.log` (Settings → *Log* shows and copies it).
+
+## Known problems
+
+- **No sound.** Videos are not a thing to try yet.
+- **No WebAssembly.**
+- **Heavy pages take their time**: habr.com some 40 s, and a page has about 130 MB
+  before the phone writes memory to its flash.
+- **Some pages hang** on the phone: github.com's page of Chromium's sources does.
+  The interface goes on, the page does not come; end Venetium with menu → *Exit*.
+- Sites that let only browsers pass that prove themselves (3dnews.ru) may stay empty.
+
+## Building
+
+On a PC with WSL 2, over a Chromium 150.0.7871.222 tree with the patches of
+[Venetium-iOS](https://github.com/Computershik73/Venetium-iOS), which stays as it
+is: `tools/vs` lays this port's changes over it (`patches/`,
+`engine/venetium_symbian`). `tools/build-libc.sh` (musl 1.2.6), `tools/gen.sh`,
+`tools/ninja.sh venetium_engine`, `tools/build-sis.sh`; paths and tools are named in
+`tools/env.sh`. For the program around the engine it takes Symbian^3's SDK and a GCC
+for Symbian. `tests/` runs engine and interface without a phone, under
+`qemu-arm -cpu arm1176`.
+
+[docs/PORTING-SYMBIAN.md](docs/PORTING-SYMBIAN.md) tells how it works and why.
 
 ## License
 
-[GPL-3.0](LICENSE). Chromium is under its own licenses.
+[GPL-3.0](LICENSE). Chromium is under its own licenses. Venetium for Windows
+tablets, on which all of this is built, is hamed7ir's.

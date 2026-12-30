@@ -1,0 +1,2478 @@
+diff --git a/content/browser/renderer_host/render_process_host_impl.cc b/content/browser/renderer_host/render_process_host_impl.cc
+index 9c954d51..fdbea6e7 100644
+--- a/content/browser/renderer_host/render_process_host_impl.cc
++++ b/content/browser/renderer_host/render_process_host_impl.cc
+@@ -2024,6 +2024,11 @@ bool RenderProcessHostImpl::Init() {
+     // with the 160 KB that 1 MB left, one that had called itself to near the
+     // end could not have a style worked out, which takes some 130.)
+     options.stack_size = 1536 * 1024;
++#endif
++#if defined(VENETIUM_SYMBIAN)
++    // (What a slot for a stack has at most: vs_host.h's VS_STACK_SLOT. Scripts
++    // may have 440 KB of it: vs_main.cc.)
++    options.stack_size = 960 * 1024;
+ #endif
+     // As for execution sequence, this callback should have no any dependency
+     // on starting in-process-render-thread.
+diff --git a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
+index ea4a2faa..d960ada5 100644
+--- a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
+@@ -1103,7 +1103,10 @@ v8::Isolate* V8Initializer::InitializeMainThread() {
+ // reserved pages, followed by two guard pages, followed by the committed
+ // memory for the stack, and the worker stack size need to be reduced
+ // (https://crbug.com/1412239).
+-#if defined(ARCH_CPU_32_BITS) && BUILDFLAG(IS_WIN)
++#if defined(VENETIUM_SYMBIAN)
++// (Of 448 KB, all of it memory from the start: non_main_thread_impl.cc.)
++static const int kWorkerMaxStackSize = 256 * 1024;
++#elif defined(ARCH_CPU_32_BITS) && BUILDFLAG(IS_WIN)
+ static const int kWorkerMaxStackSize = 492 * 1024;
+ #else
+ static const int kWorkerMaxStackSize = 500 * 1024;
+diff --git a/third_party/blink/renderer/platform/scheduler/worker/non_main_thread_impl.cc b/third_party/blink/renderer/platform/scheduler/worker/non_main_thread_impl.cc
+index 91ac7aa4..240f0549 100644
+--- a/third_party/blink/renderer/platform/scheduler/worker/non_main_thread_impl.cc
++++ b/third_party/blink/renderer/platform/scheduler/worker/non_main_thread_impl.cc
+@@ -52,6 +52,11 @@ NonMainThreadImpl::NonMainThreadImpl(const ThreadCreationParams& params)
+       supports_gc_(params.supports_gc) {
+   base::SimpleThread::Options options;
+   options.thread_type = params.base_thread_type;
++#if defined(VENETIUM_SYMBIAN)
++  if (params.supports_gc) {
++    options.stack_size = 448 * 1024;
++  }
++#endif
+ #if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
+   // (A worker's scripts may have 500 KB of it: kWorkerMaxStackSize.)
+   if (params.supports_gc) {
+diff --git a/content/public/test/browser_test_base.cc b/content/public/test/browser_test_base.cc
+index fe4dd251..741d0374 100644
+--- a/content/public/test/browser_test_base.cc
++++ b/content/public/test/browser_test_base.cc
+@@ -179,7 +179,9 @@ void SignalHandler(int signal) {
+     message += ". Backtrace:\n";
+     logging::RawLog(logging::LOGGING_ERROR, message.c_str());
+     auto stack_trace = base::debug::StackTrace();
++#if !defined(VENETIUM_SYMBIAN)
+     stack_trace.OutputToStream(&std::cerr);
++#endif
+ #if BUILDFLAG(IS_ANDROID)
+     // Also output the trace to logcat on Android.
+     stack_trace.Print();
+diff --git a/components/subresource_filter/core/common/memory_mapped_ruleset.cc b/components/subresource_filter/core/common/memory_mapped_ruleset.cc
+index 53afa5e7..2252601b 100644
+--- a/components/subresource_filter/core/common/memory_mapped_ruleset.cc
++++ b/components/subresource_filter/core/common/memory_mapped_ruleset.cc
+@@ -29,6 +29,16 @@ scoped_refptr<MemoryMappedRuleset> MemoryMappedRuleset::CreateAndInitialize(
+   return ruleset;
+ }
+ 
++#if defined(VENETIUM_SYMBIAN)
++// static
++scoped_refptr<MemoryMappedRuleset> MemoryMappedRuleset::CreateOfConstants(
++    base::span<const uint8_t> data) {
++  auto ruleset = base::AdoptRef(new MemoryMappedRuleset());
++  ruleset->constants_ = data;
++  return ruleset;
++}
++#endif
++
+ // static
+ void MemoryMappedRuleset::SetMemoryMapFailuresForTesting(bool fail) {
+   g_fail_memory_map_initialization_for_testing = fail;
+diff --git a/components/subresource_filter/core/common/memory_mapped_ruleset.h b/components/subresource_filter/core/common/memory_mapped_ruleset.h
+index a8002fd4..07ac9070 100644
+--- a/components/subresource_filter/core/common/memory_mapped_ruleset.h
++++ b/components/subresource_filter/core/common/memory_mapped_ruleset.h
+@@ -26,12 +26,23 @@ class MemoryMappedRuleset final : public base::RefCounted<MemoryMappedRuleset> {
+   static scoped_refptr<MemoryMappedRuleset> CreateAndInitialize(
+       base::File ruleset_file);
+ 
++#if defined(VENETIUM_SYMBIAN)
++  // Of lists that are constants of the program.
++  static scoped_refptr<MemoryMappedRuleset> CreateOfConstants(
++      base::span<const uint8_t> data);
++#endif
++
+   MemoryMappedRuleset(const MemoryMappedRuleset&) = delete;
+   MemoryMappedRuleset& operator=(const MemoryMappedRuleset&) = delete;
+ 
+   static void SetMemoryMapFailuresForTesting(bool fail);
+ 
+   base::span<const uint8_t> data() const LIFETIME_BOUND {
++#if defined(VENETIUM_SYMBIAN)
++    if (!constants_.empty()) {
++      return constants_;
++    }
++#endif
+     return ruleset_.bytes();
+   }
+ 
+@@ -44,6 +55,9 @@ class MemoryMappedRuleset final : public base::RefCounted<MemoryMappedRuleset> {
+   MemoryMappedRuleset();
+   ~MemoryMappedRuleset();
+ 
++#if defined(VENETIUM_SYMBIAN)
++  base::span<const uint8_t> constants_;
++#endif
+   base::MemoryMappedFile ruleset_;
+   base::WeakPtrFactory<MemoryMappedRuleset> weak_ptr_factory_{this};
+ };
+diff --git a/content/renderer/render_process_impl.cc b/content/renderer/render_process_impl.cc
+index 1906fabc..fd526402 100644
+--- a/content/renderer/render_process_impl.cc
++++ b/content/renderer/render_process_impl.cc
+@@ -128,7 +128,12 @@ RenderProcessImpl::RenderProcessImpl()
+           switches::kDisallowV8FeatureFlagOverrides);
+   if (!disallow_v8_feature_flag_overrides) {
+     if (base::SysInfo::IsLowEndDevice()) {
++#if defined(VENETIUM_SYMBIAN)
++      // (As below. What an E7 can page out it does by itself.)
++      std::string_view optimize_flag("--max-semi-space-size=2");
++#else
+       std::string_view optimize_flag("--optimize-for-size");
++#endif
+ #if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
+       // Venetium for iOS: for V8 this is an order to save memory at any price:
+       // to collect and to compact after every few megabytes, also while a page
+@@ -143,7 +148,8 @@ RenderProcessImpl::RenderProcessImpl()
+ #endif
+       v8::V8::SetFlagsFromString(optimize_flag.data(), optimize_flag.size());
+     }
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+     // Venetium for iOS: V8's optimizing compilers after 1500 calls of a
+     // function, not 400 (on Android, 1000). A page's start runs few functions
+     // that often, and compiling them, and running the larger code, has an old
+@@ -154,7 +160,10 @@ RenderProcessImpl::RenderProcessImpl()
+     //   And what has not run for three minutes is given back also where it was
+     // compiled: V8 by itself then keeps machine code and bytecode for good.
+     constexpr char kCompilerFlags[] =
+-        "--invocation-count-for-maglev=1500 --regexp-tier-up-ticks=16 "
++#if !defined(VENETIUM_SYMBIAN)
++        "--invocation-count-for-maglev=1500 "  // (there is no Maglev for ARMv6)
++#endif
++        "--regexp-tier-up-ticks=16 "
+         "--flush-baseline-code";
+     v8::V8::SetFlagsFromString(kCompilerFlags, sizeof(kCompilerFlags) - 1);
+     // And no helpers in a collection's pauses where there is one processor:
+diff --git a/third_party/blink/renderer/controller/memory_saver_controller.cc b/third_party/blink/renderer/controller/memory_saver_controller.cc
+index ad78bf2a..4fec9c04 100644
+--- a/third_party/blink/renderer/controller/memory_saver_controller.cc
++++ b/third_party/blink/renderer/controller/memory_saver_controller.cc
+@@ -52,7 +52,10 @@ MemorySaverController::MemorySaverController() {
+       Thread::MainThread()->Scheduler()->ToMainThreadScheduler();
+   DCHECK(scheduler);
+   sample_timer_.SetTaskRunner(scheduler->NonWakingTaskRunner());
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if defined(VENETIUM_SYMBIAN)
++  sample_timer_.Start(FROM_HERE, base::Seconds(2), this,
++                      &MemorySaverController::Sample);
++#elif BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
+   sample_timer_.Start(FROM_HERE, kSampleInterval, this,
+                       &MemorySaverController::Sample);
+ #else
+@@ -67,7 +70,15 @@ MemorySaverController::MemorySaverController() {
+ }
+ 
+ void MemorySaverController::Sample() {
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if defined(VENETIUM_SYMBIAN)
++  // (Of 251 MB of RAM an E7 has half in use before the browser starts, and it
++  // pages out what nobody touches.)
++  const int64_t total =
++      base::SysInfo::AmountOfTotalPhysicalMemory().InBytes();
++  const bool memory_is_low =
++      base::SysInfo::AmountOfAvailablePhysicalMemory().InBytes() <
++      total / 100 * (memory_saver_enabled_ ? 15 : 10);
++#elif BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
+   const bool memory_is_low = IsMemoryLow(memory_saver_enabled_);
+ #else
+   const base::ByteSize available_ram =
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+index 4e0f9c1a..5e123a00 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -199,7 +199,11 @@ constexpr base::TimeDelta kWindowingControlsChangeTimeout = base::Seconds(5);
+ // Venetium for iOS: long animation frames are for the statistics of sites. The
+ // monitor asks V8 for the source of each script that runs, also in the frames
+ // that are not long.
++#if defined(VENETIUM_SYMBIAN)
++constexpr bool kMeasureLongAnimationFrames = false;
++#else
+ constexpr bool kMeasureLongAnimationFrames = !BUILDFLAG(IS_IOS);
++#endif
+ 
+ void ForEachLocalFrameControlledByWidget(
+     LocalFrame* frame,
+diff --git a/third_party/blink/renderer/core/script/classic_pending_script.cc b/third_party/blink/renderer/core/script/classic_pending_script.cc
+index 245fcc9b..073e18fb 100644
+--- a/third_party/blink/renderer/core/script/classic_pending_script.cc
++++ b/third_party/blink/renderer/core/script/classic_pending_script.cc
+@@ -284,7 +284,8 @@ bool ClassicPendingScript::IsEligibleForLowPriorityAsyncScriptExecution()
+     const {
+   DCHECK_EQ(GetSchedulingType(), ScriptSchedulingType::kAsync);
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // Venetium for iOS: just the devices with little memory need it, whose
+   // processors are slow. The scripts of counters and advertisements take an
+   // iPad 2 seconds, in which the page itself has to wait.
+diff --git a/third_party/blink/renderer/platform/link_hash.cc b/third_party/blink/renderer/platform/link_hash.cc
+index a806697b..0586d605 100644
+--- a/third_party/blink/renderer/platform/link_hash.cc
++++ b/third_party/blink/renderer/platform/link_hash.cc
+@@ -45,7 +45,11 @@ namespace blink {
+ // Venetium for iOS: nobody keeps the links visited, and every hash is 0. Do not
+ // work out the address of each link of a page for that (1 % of the page's
+ // thread while an article with thousands of links loads).
++#if defined(VENETIUM_SYMBIAN)
++static constexpr bool kVisitedLinksAreKept = false;
++#else
+ static constexpr bool kVisitedLinksAreKept = !BUILDFLAG(IS_IOS);
++#endif
+ 
+ static bool ResolveRelative(const KURL& base,
+                             const String& relative,
+diff --git a/third_party/blink/renderer/platform/scheduler/main_thread/frame_scheduler_impl.cc b/third_party/blink/renderer/platform/scheduler/main_thread/frame_scheduler_impl.cc
+index 03335693..cf90f7dc 100644
+--- a/third_party/blink/renderer/platform/scheduler/main_thread/frame_scheduler_impl.cc
++++ b/third_party/blink/renderer/platform/scheduler/main_thread/frame_scheduler_impl.cc
+@@ -1157,7 +1157,8 @@ TaskPriority FrameSchedulerImpl::ComputePriority(
+       break;
+   }
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // Venetium for iOS: the pages of all tabs share this thread, on one or two
+   // slow cores. What a page behind the one shown still has to do (not one that
+   // plays sound) waits for what that one has.
+diff --git a/components/input/input_router_config_helper.cc b/components/input/input_router_config_helper.cc
+index 1c48dd26..e6f1afa2 100644
+--- a/components/input/input_router_config_helper.cc
++++ b/components/input/input_router_config_helper.cc
+@@ -17,7 +17,7 @@ PassthroughTouchEventQueue::Config CreateTouchEventQueueConfig(
+     scoped_refptr<base::SingleThreadTaskRunner> task_runner) {
+   PassthroughTouchEventQueue::Config config;
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   // For historical reasons only Android enables the touch ack timeout. iOS
+   // too (Venetium's, on devices whose pages' main thread is busy for
+   // seconds): a touch its page does not answer in time scrolls anyway, as on
+diff --git a/components/viz/service/display/software_renderer.cc b/components/viz/service/display/software_renderer.cc
+index d262c5be..f1244da9 100644
+--- a/components/viz/service/display/software_renderer.cc
++++ b/components/viz/service/display/software_renderer.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "components/viz/service/display/software_renderer.h"
+ 
++#include <cmath>
++#include <algorithm>
++#include <optional>
+ #include <array>
+ #include <memory>
+ #include <utility>
+@@ -491,6 +494,96 @@ void SoftwareRenderer::DrawTextureQuad(const TextureDrawQuad* quad) {
+ 
+ DBG_FLAG_FBOOL("software.toggle.capture", software_toggle_capture)
+ 
++#if defined(VENETIUM_SYMBIAN)
++namespace {
++
++// Tiles lie on the screen pixel for pixel, but for a pinch. Skia took its general
++// way for them: each pixel through a dozen steps in floating point, a quarter of
++// a second for a phone's screen even on a PC. This copies them, or steps over
++// them where they are to be larger or smaller. False: not a case for it.
++bool CopyTile(SkCanvas* canvas,
++              const SkImage* image,
++              const SkRect& from,
++              const SkRect& to,
++              const SkPaint& paint) {
++  const SkMatrix matrix = canvas->getLocalToDeviceAs3x3();
++  const std::optional<SkBlendMode> mode = paint.asBlendMode();
++  SkPixmap source;
++  SkImageInfo info;
++  size_t row_bytes = 0;
++  SkIPoint origin = {0, 0};
++  if (!matrix.isScaleTranslate() || matrix.getScaleX() <= 0 ||
++      matrix.getScaleY() <= 0 || !canvas->isClipRect() || !mode ||
++      (*mode != SkBlendMode::kSrc &&
++       (*mode != SkBlendMode::kSrcOver || paint.getAlpha() != 255)) ||
++      paint.getColorFilter() || !image->peekPixels(&source) ||
++      source.colorType() != kN32_SkColorType) {
++    return false;
++  }
++  uint8_t* target = static_cast<uint8_t*>(
++      canvas->accessTopLayerPixels(&info, &row_bytes, &origin));
++  if (!target || info.colorType() != kN32_SkColorType) {
++    return false;
++  }
++  const bool blend = *mode == SkBlendMode::kSrcOver && !image->isOpaque();
++  const SkRect device = matrix.mapRect(to);
++  // The pixels whose middle is inside.
++  SkIRect box = SkIRect::MakeLTRB(
++      SkScalarCeilToInt(device.left() - 0.5f), SkScalarCeilToInt(device.top() - 0.5f),
++      SkScalarCeilToInt(device.right() - 0.5f),
++      SkScalarCeilToInt(device.bottom() - 0.5f));
++  if (!box.intersect(canvas->getDeviceClipBounds()) ||
++      !box.intersect(SkIRect::MakeXYWH(origin.x(), origin.y(), info.width(),
++                                       info.height()))) {
++    return true;
++  }
++  const float step_x = from.width() / device.width();
++  const float step_y = from.height() / device.height();
++  const float first_x = from.left() + (box.left() + 0.5f - device.left()) * step_x;
++  const float first_y = from.top() + (box.top() + 0.5f - device.top()) * step_y;
++  // Over a whole tile less than a quarter of a pixel off: pixel for pixel.
++  const bool same = std::abs(step_x - 1) * box.width() < 0.25f &&
++                    std::abs(step_y - 1) * box.height() < 0.25f;
++  const int step = static_cast<int>(step_x * 65536);
++  for (int y = 0; y < box.height(); ++y) {
++    const int from_y = std::clamp(
++        static_cast<int>(same ? first_y + y : first_y + y * step_y), 0,
++        source.height() - 1);
++    const uint32_t* s = source.addr32(0, from_y);
++    uint32_t* d = reinterpret_cast<uint32_t*>(UNSAFE_TODO(
++                      target + (box.top() - origin.y() + y) * row_bytes)) +
++                  (box.left() - origin.x());
++    int count = box.width();
++    if (same) {
++      const int x = std::clamp(static_cast<int>(first_x), 0, source.width() - 1);
++      count = std::min(count, source.width() - x);
++      s += x;
++      if (!blend) {
++        UNSAFE_TODO(memcpy(d, s, count * 4));
++        continue;
++      }
++    }
++    int at = same ? 0 : static_cast<int>(first_x * 65536);
++    const int last = (source.width() - 1) << 16;
++    for (int x = 0; x < count; ++x) {
++      const uint32_t c = UNSAFE_TODO(same ? s[x] : s[std::clamp(at, 0, last) >> 16]);
++      at += step;
++      const uint32_t rest = 256 - (c >> 24);
++      if (!blend || rest == 1) {
++        UNSAFE_TODO(d[x]) = c;
++      } else if (c) {
++        const uint32_t under = UNSAFE_TODO(d[x]);
++        UNSAFE_TODO(d[x]) = c + (((under & 0xff00ff) * rest >> 8) & 0xff00ff) +
++                            (((under >> 8) & 0xff00ff) * rest & 0xff00ff00);
++      }
++    }
++  }
++  return true;
++}
++
++}  // namespace
++#endif  // defined(VENETIUM_SYMBIAN)
++
+ void SoftwareRenderer::DrawTileQuad(const TileDrawQuad* quad) {
+   // |resource_provider_| can be NULL in resourceless software draws, which
+   // should never produce tile quads in the first place.
+@@ -508,6 +601,13 @@ void SoftwareRenderer::DrawTileQuad(const TileDrawQuad* quad) {
+   SkRect uv_rect = gfx::RectFToSkRect(visible_tex_coord_rect);
+   SkSamplingOptions sampling(quad->nearest_neighbor ? SkFilterMode::kNearest
+                                                     : SkFilterMode::kLinear);
++#if defined(VENETIUM_SYMBIAN)
++  if (!current_paint_.isAntiAlias() &&
++      CopyTile(current_canvas_, lock.sk_image(), uv_rect,
++               gfx::RectToSkRect(quad->visible_rect), current_paint_)) {
++    return;
++  }
++#endif
+   current_canvas_->drawImageRect(
+       lock.sk_image(), uv_rect, gfx::RectToSkRect(quad->visible_rect), sampling,
+       &current_paint_, SkCanvas::kStrict_SrcRectConstraint);
+diff --git a/components/viz/service/BUILD.gn b/components/viz/service/BUILD.gn
+index bfbec257..b2802d6b 100644
+--- a/components/viz/service/BUILD.gn
++++ b/components/viz/service/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/ozone.gni")
++import("//build/config/venetium_symbian.gni")
+ import("//build/config/ui.gni")
+ import("//components/viz/viz.gni")
+ import("//components/vrp_flags/features.gni")
+@@ -286,6 +287,14 @@ viz_component("service") {
+     "transitions/transferable_resource_tracker.h",
+   ]
+ 
++  if (is_venetium_symbian) {
++    # Frames of tiles by the graphics chip (vs_screen.h).
++    sources += [
++      "//venetium_symbian/shell/vs_screen.cc",
++      "//venetium_symbian/shell/vs_screen.h",
++    ]
++  }
++
+   defines = [ "VIZ_SERVICE_IMPLEMENTATION" ]
+ 
+   configs = [
+diff --git a/components/viz/service/display/display_resource_provider_software.cc b/components/viz/service/display/display_resource_provider_software.cc
+index 551ed1e8..5d48d399 100644
+--- a/components/viz/service/display/display_resource_provider_software.cc
++++ b/components/viz/service/display/display_resource_provider_software.cc
+@@ -12,6 +12,10 @@
+ #include "gpu/command_buffer/service/shared_image/shared_image_manager.h"
+ #include "third_party/skia/include/core/SkImage.h"
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_screen.h"
++#endif
++
+ namespace viz {
+ 
+ DisplayResourceProviderSoftware::DisplayResourceProviderSoftware(
+@@ -99,6 +103,9 @@ DisplayResourceProviderSoftware::DeleteAndReturnUnusedResourcesToChildImpl(
+     ChildResource& resource = it->second;
+     DCHECK(!resource.is_gpu_resource_type());
+ 
++#if defined(VENETIUM_SYMBIAN)
++    venetium::Screen::Forget(local_id.GetUnsafeValue());
++#endif
+     auto sk_image_it = resource_sk_images_.find(local_id);
+     if (sk_image_it != resource_sk_images_.end()) {
+       resource_sk_images_.erase(sk_image_it);
+diff --git a/components/viz/service/display/software_renderer.cc b/components/viz/service/display/software_renderer.cc
+index f1244da9..9baf51bd 100644
+--- a/components/viz/service/display/software_renderer.cc
++++ b/components/viz/service/display/software_renderer.cc
+@@ -83,6 +83,16 @@ sk_sp<SkColorFilter> MakeOpacityFilter(float alpha, sk_sp<SkColorFilter> in) {
+   }
+ }
+ 
++#if defined(VENETIUM_SYMBIAN)
++// What the graphics chip knows pixels by.
++uint64_t ScreenKey(ResourceId id) {
++  return id.GetUnsafeValue();
++}
++uint64_t ScreenKey(AggregatedRenderPassId id) {
++  return uint64_t{1} << 40 | id.GetUnsafeValue();
++}
++#endif
++
+ class AnimatedImagesProvider : public cc::ImageProvider {
+  public:
+   AnimatedImagesProvider(
+@@ -123,7 +133,11 @@ SoftwareRenderer::SoftwareRenderer(
+                      output_surface,
+                      resource_provider,
+                      overlay_processor),
+-      output_device_(output_surface->software_device()) {}
++      output_device_(output_surface->software_device()) {
++#if defined(VENETIUM_SYMBIAN)
++  screen_ = venetium::Screen::Create();
++#endif
++}
+ 
+ SoftwareRenderer::~SoftwareRenderer() = default;
+ 
+@@ -133,15 +147,36 @@ bool SoftwareRenderer::CanPartialSwap() {
+ 
+ void SoftwareRenderer::BeginDrawingFrame() {
+   TRACE_EVENT0("viz", "SoftwareRenderer::BeginDrawingFrame");
++#if defined(VENETIUM_SYMBIAN)
++  on_screen_ = screen_ && ScreenCanDrawFrame();
++#endif
+ }
+ 
+ void SoftwareRenderer::FinishDrawingFrame() {
+   TRACE_EVENT0("viz", "SoftwareRenderer::FinishDrawingFrame");
++#if defined(VENETIUM_SYMBIAN)
++  if (on_screen_ && !current_frame()->root_damage_rect.IsEmpty()) {
++    screen_->End(current_frame()->root_damage_rect);
++    canvas_is_old_ = true;
++  }
++#endif
+   // `current_canvas_` may be pointing to `current_framebuffer_canvas_`. Make
+   // sure to reset it before destroying `current_framebuffer_canvas_`.
+   current_canvas_ = nullptr;
+   current_framebuffer_canvas_.reset();
+ 
++#if defined(VENETIUM_SYMBIAN)
++  if (screen_ && root_canvas_) {
++    // Drawn by the processor: what is new of it goes to the chip.
++    SkPixmap pixels;
++    if (root_canvas_->peekPixels(&pixels)) {
++      screen_->Begin(current_frame()->device_viewport_size);
++      screen_->Upload(pixels, current_frame()->root_damage_rect);
++      screen_->End(current_frame()->root_damage_rect);
++      canvas_is_old_ = false;
++    }
++  }
++#endif
+   if (root_canvas_)
+     output_device_->EndPaint();
+   root_canvas_ = nullptr;
+@@ -235,6 +270,26 @@ void SoftwareRenderer::BeginDrawingRenderPass(
+     bool needs_clear,
+     const gfx::Rect& render_pass_update_rect,
+     const gfx::Size& viewport_size) {
++#if defined(VENETIUM_SYMBIAN)
++  if (on_screen_ && render_pass == current_frame()->root_render_pass) {
++    current_canvas_ = nullptr;
++    current_framebuffer_canvas_.reset();
++    screen_->Begin(viewport_size);
++    if (render_pass_update_rect == gfx::Rect(viewport_size)) {
++      EnsureScissorTestDisabled();
++    } else {
++      SetScissorTestRect(render_pass_update_rect);
++    }
++    if (needs_clear && render_pass->has_transparent_background) {
++      screen_->SetScissor(is_scissor_enabled_ ? &scissor_rect_ : nullptr);
++      screen_->Clear(SkColors::kTransparent);
++    }
++    return;
++  }
++  if (screen_ && render_pass != current_frame()->root_render_pass) {
++    venetium::Screen::Forget(ScreenKey(render_pass->id));
++  }
++#endif
+   if (render_pass == current_frame()->root_render_pass) {
+     DCHECK(!root_canvas_);
+ 
+@@ -247,6 +302,12 @@ void SoftwareRenderer::BeginDrawingRenderPass(
+     // sure to re-assign it before destroying `current_framebuffer_canvas_`
+     current_canvas_ = root_canvas_;
+     current_framebuffer_canvas_.reset();
++#if defined(VENETIUM_SYMBIAN)
++    SkPixmap pixels;
++    if (screen_ && canvas_is_old_ && root_canvas_ && root_canvas_->peekPixels(&pixels)) {
++      screen_->ReadBack(pixels);
++    }
++#endif
+   } else {
+     auto it = render_pass_bitmaps_.find(render_pass->id);
+     CHECK(it != render_pass_bitmaps_.end());
+@@ -274,6 +335,13 @@ bool SoftwareRenderer::IsSoftwareResource(ResourceId resource_id) {
+ 
+ void SoftwareRenderer::DoDrawQuad(const DrawQuad* quad,
+                                   const gfx::QuadF* draw_region) {
++#if defined(VENETIUM_SYMBIAN)
++  if (on_screen_ && current_frame()->current_render_pass ==
++                        current_frame()->root_render_pass) {
++    DrawQuadOnScreen(quad);
++    return;
++  }
++#endif
+   if (!current_canvas_)
+     return;
+ 
+@@ -375,6 +443,122 @@ void SoftwareRenderer::DoDrawQuad(const DrawQuad* quad,
+   current_canvas_->resetMatrix();
+ }
+ 
++#if defined(VENETIUM_SYMBIAN)
++bool SoftwareRenderer::ScreenCanDrawFrame() {
++  const AggregatedRenderPass* root = current_frame()->root_render_pass;
++  if (!root->copy_requests.empty()) {
++    return false;
++  }
++  for (const DrawQuad* quad : root->quad_list) {
++    const SharedQuadState* state = quad->shared_quad_state;
++    if (state->sorting_context_id != 0 ||
++        state->blend_mode != SkBlendMode::kSrcOver ||
++        !state->mask_filter_info.IsEmpty() ||
++        state->quad_to_target_transform.HasPerspective()) {
++      return false;
++    }
++    switch (quad->material) {
++      case DrawQuad::Material::kSolidColor:
++      case DrawQuad::Material::kTiledContent:
++        break;
++      case DrawQuad::Material::kTextureContent: {
++        const auto* texture = TextureDrawQuad::MaterialCast(quad);
++        if (!IsSoftwareResource(texture->resource_id) ||
++            texture->background_color != SkColors::kTransparent ||
++            resource_provider()->GetOrigin(texture->resource_id) ==
++                kBottomLeft_GrSurfaceOrigin) {
++          return false;
++        }
++        break;
++      }
++      case DrawQuad::Material::kAggregatedRenderPass: {
++        const auto* pass = AggregatedRenderPassDrawQuad::MaterialCast(quad);
++        if (!pass->filters.IsEmpty() || !pass->backdrop_filters.IsEmpty() ||
++            pass->mask_resource_id()) {
++          return false;
++        }
++        break;
++      }
++      default:
++        return false;
++    }
++  }
++  return true;
++}
++
++void SoftwareRenderer::DrawQuadOnScreen(const DrawQuad* quad) {
++  const SharedQuadState* state = quad->shared_quad_state;
++  gfx::Transform transform = state->quad_to_target_transform;
++  transform.PostConcat(current_frame()->target_to_device_transform);
++  transform.Flatten();
++  screen_->SetScissor(is_scissor_enabled_ ? &scissor_rect_ : nullptr);
++  const bool blend = quad->ShouldDrawWithBlending();
++  const gfx::RectF rect(quad->visible_rect);
++  const bool smooth = !transform.IsIdentityOrIntegerTranslation();
++  switch (quad->material) {
++    case DrawQuad::Material::kSolidColor: {
++      SkColor4f color = SolidColorDrawQuad::MaterialCast(quad)->color;
++      color.fA *= state->opacity;
++      screen_->DrawRect(transform, rect, color, blend || color.fA < 1);
++      break;
++    }
++    case DrawQuad::Material::kTiledContent: {
++      const auto* tile = TileDrawQuad::MaterialCast(quad);
++      DisplayResourceProviderSoftware::ScopedReadLockSkImage lock(
++          resource_provider(), tile->resource_id);
++      SkPixmap pixels;
++      if (!lock.valid() || !lock.sk_image()->peekPixels(&pixels)) {
++        return;
++      }
++      screen_->DrawPixels(
++          transform, rect, ScreenKey(tile->resource_id), pixels,
++          cc::MathUtil::ScaleRectProportional(tile->tex_coord_rect,
++                                              gfx::RectF(quad->rect), rect),
++          state->opacity, blend, smooth && !tile->nearest_neighbor);
++      break;
++    }
++    case DrawQuad::Material::kTextureContent: {
++      const auto* texture = TextureDrawQuad::MaterialCast(quad);
++      DisplayResourceProviderSoftware::ScopedReadLockSkImage lock(
++          resource_provider(), texture->resource_id);
++      SkPixmap pixels;
++      if (!lock.valid() || !lock.sk_image()->peekPixels(&pixels)) {
++        return;
++      }
++      screen_->DrawPixels(
++          transform, rect, ScreenKey(texture->resource_id), pixels,
++          cc::MathUtil::ScaleRectProportional(
++              texture->GetUnnormalizedTexCoords(
++                  gfx::Size(pixels.width(), pixels.height())),
++              gfx::RectF(quad->rect), rect),
++          state->opacity, blend, !texture->nearest_neighbor);
++      break;
++    }
++    case DrawQuad::Material::kAggregatedRenderPass: {
++      const auto* pass = AggregatedRenderPassDrawQuad::MaterialCast(quad);
++      const auto it = render_pass_bitmaps_.find(pass->render_pass_id);
++      SkPixmap pixels;
++      if (it == render_pass_bitmaps_.end() ||
++          !it->second.bitmap.peekPixels(&pixels)) {
++        return;
++      }
++      gfx::RectF part = pass->tex_coord_rect();
++      if (part.IsEmpty()) {
++        part = gfx::RectF(pixels.width(), pixels.height());
++      }
++      screen_->DrawPixels(transform, rect, ScreenKey(pass->render_pass_id),
++                          pixels,
++                          cc::MathUtil::ScaleRectProportional(
++                              part, gfx::RectF(quad->rect), rect),
++                          state->opacity, /*blend=*/true, smooth);
++      break;
++    }
++    default:
++      break;
++  }
++}
++#endif  // defined(VENETIUM_SYMBIAN)
++
+ void SoftwareRenderer::DrawDebugBorderQuad(const DebugBorderDrawQuad* quad) {
+   SkMatrix m = current_canvas_->getTotalMatrix();
+   current_canvas_->resetMatrix();
+@@ -1154,6 +1338,11 @@ void SoftwareRenderer::UpdateRenderPassTextures(
+   // again.
+   for (const AggregatedRenderPassId& id : passes_to_delete)
+     render_pass_bitmaps_.erase(id);
++#if defined(VENETIUM_SYMBIAN)
++  for (const AggregatedRenderPassId& id : passes_to_delete) {
++    venetium::Screen::Forget(ScreenKey(id));
++  }
++#endif
+ }
+ 
+ void SoftwareRenderer::AllocateRenderPassResourceIfNeeded(
+diff --git a/components/viz/service/display/software_renderer.h b/components/viz/service/display/software_renderer.h
+index e5a6ae7b..52107dc0 100644
+--- a/components/viz/service/display/software_renderer.h
++++ b/components/viz/service/display/software_renderer.h
+@@ -16,6 +16,10 @@
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/latency/latency_info.h"
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_screen.h"
++#endif
++
+ namespace viz {
+ class DebugBorderDrawQuad;
+ class OutputSurface;
+@@ -116,6 +120,16 @@ class VIZ_SERVICE_EXPORT SoftwareRenderer : public DirectRenderer {
+       const AggregatedRenderPassDrawQuad* quad,
+       SkTileMode content_tile_mode) const;
+ 
++#if defined(VENETIUM_SYMBIAN)
++  // Whether the graphics chip can draw all there is in the frame's root pass.
++  bool ScreenCanDrawFrame();
++  void DrawQuadOnScreen(const DrawQuad* quad);
++
++  std::unique_ptr<venetium::Screen> screen_;
++  bool on_screen_ = false;      // this frame is drawn by the chip
++  bool canvas_is_old_ = false;  // the last one was: the canvas does not have it
++#endif
++
+   DisplayResourceProviderSoftware* resource_provider() {
+     return static_cast<DisplayResourceProviderSoftware*>(resource_provider_);
+   }
+diff --git a/cc/metrics/compositor_frame_reporting_controller.cc b/cc/metrics/compositor_frame_reporting_controller.cc
+index 1cda41fc..387f366c 100644
+--- a/cc/metrics/compositor_frame_reporting_controller.cc
++++ b/cc/metrics/compositor_frame_reporting_controller.cc
+@@ -18,6 +18,14 @@
+ #include "components/viz/common/quads/compositor_frame_metadata.h"
+ #include "services/tracing/public/cpp/perfetto/macros.h"
+ 
++// Venetium for Symbian: nobody reads these reports, and each frame of a page that
++// scrolls paid for a dozen objects of theirs.
++#if defined(VENETIUM_SYMBIAN)
++#define VS_NO_REPORTS return
++#else
++#define VS_NO_REPORTS static_cast<void>(0)
++#endif
++
+ namespace cc {
+ 
+ using StageType = CompositorFrameReporter::StageType;
+@@ -120,6 +128,7 @@ void CompositorFrameReportingController::ProcessSkippedFramesIfNecessary(
+ void CompositorFrameReportingController::WillBeginImplFrame(
+     const viz::BeginFrameArgs& args,
+     bool will_throttle_main) {
++  VS_NO_REPORTS;
+   ProcessSkippedFramesIfNecessary(args);
+ 
+   base::TimeTicks begin_time = Now();
+@@ -163,6 +172,7 @@ void CompositorFrameReportingController::WillBeginImplFrame(
+ 
+ void CompositorFrameReportingController::WillBeginMainFrame(
+     const viz::BeginFrameArgs& args) {
++  VS_NO_REPORTS;
+   if (reporters_[PipelineStage::kBeginImplFrame]) {
+     // We need to use .get() below because operator<< in std::unique_ptr is a
+     // C++20 feature.
+@@ -210,6 +220,7 @@ void CompositorFrameReportingController::WillBeginMainFrame(
+ void CompositorFrameReportingController::BeginMainFrameAborted(
+     const viz::BeginFrameId& id,
+     CommitEarlyOutReason reason) {
++  VS_NO_REPORTS;
+   auto& reporter = reporters_[PipelineStage::kBeginMainFrame];
+   DCHECK(reporter);
+   DCHECK_EQ(reporter->frame_id(), id);
+@@ -221,12 +232,14 @@ void CompositorFrameReportingController::BeginMainFrameAborted(
+ }
+ 
+ void CompositorFrameReportingController::WillCommit() {
++  VS_NO_REPORTS;
+   DCHECK(reporters_[PipelineStage::kReadyToCommit]);
+   reporters_[PipelineStage::kReadyToCommit]->StartStage(StageType::kCommit,
+                                                         Now());
+ }
+ 
+ void CompositorFrameReportingController::DidCommit() {
++  VS_NO_REPORTS;
+   DCHECK(reporters_[PipelineStage::kReadyToCommit]);
+   reporters_[PipelineStage::kReadyToCommit]->StartStage(
+       StageType::kEndCommitToActivation, Now());
+@@ -234,12 +247,14 @@ void CompositorFrameReportingController::DidCommit() {
+ }
+ 
+ void CompositorFrameReportingController::WillInvalidateOnImplSide() {
++  VS_NO_REPORTS;
+   // Allows for activation without committing.
+   // TODO(alsan): Report latency of impl side invalidations.
+   next_activate_has_invalidation_ = true;
+ }
+ 
+ void CompositorFrameReportingController::WillActivate() {
++  VS_NO_REPORTS;
+   DCHECK(reporters_[PipelineStage::kCommit] || next_activate_has_invalidation_);
+   if (!reporters_[PipelineStage::kCommit])
+     return;
+@@ -247,6 +262,7 @@ void CompositorFrameReportingController::WillActivate() {
+ }
+ 
+ void CompositorFrameReportingController::DidActivate() {
++  VS_NO_REPORTS;
+   DCHECK(reporters_[PipelineStage::kCommit] || next_activate_has_invalidation_);
+   next_activate_has_invalidation_ = false;
+   if (!reporters_[PipelineStage::kCommit])
+@@ -265,6 +281,7 @@ void CompositorFrameReportingController::DidSubmitCompositorFrame(
+     SubmitInfo& submit_info,
+     const viz::BeginFrameId& current_frame_id,
+     const viz::BeginFrameId& last_activated_frame_id) {
++  VS_NO_REPORTS;
+   const auto& active = reporters_[PipelineStage::kActivate];
+   // When frame production is underinterrupted newly activated `frame_id` will
+   // be different from the last submission. However, during a context loss we
+@@ -470,6 +487,7 @@ void CompositorFrameReportingController::DidSubmitCompositorFrame(
+ void CompositorFrameReportingController::DidNotProduceFrame(
+     const viz::BeginFrameId& id,
+     FrameSkippedReason skip_reason) {
++  VS_NO_REPORTS;
+   for (auto& stage_reporter : reporters_) {
+     if (stage_reporter && stage_reporter->frame_id() == id) {
+       // The reporter will be flagged and terminated when replaced by another
+@@ -521,6 +539,7 @@ void CompositorFrameReportingController::
+ void CompositorFrameReportingController::OnFinishImplFrame(
+     const viz::BeginFrameId& id,
+     bool waiting_for_main) {
++  VS_NO_REPORTS;
+   for (auto& reporter : reporters_) {
+     if (reporter && reporter->frame_id() == id) {
+       reporter->OnFinishImplFrame(Now(), waiting_for_main);
+@@ -615,6 +634,7 @@ void CompositorFrameReportingController::StoreEventMetricsFromDroppedFrames(
+ void CompositorFrameReportingController::DidPresentCompositorFrame(
+     uint32_t frame_token,
+     const viz::FrameTimingDetails& details) {
++  VS_NO_REPORTS;
+   bool feedback_failed = details.presentation_feedback.failed();
+ 
+   for (auto submitted_frame = submitted_compositor_frames_.begin();
+@@ -716,6 +736,7 @@ void CompositorFrameReportingController::DidPresentCompositorFrame(
+ }
+ 
+ void CompositorFrameReportingController::OnStoppedRequestingBeginFrames() {
++  VS_NO_REPORTS;
+   // If the client stopped requesting begin-frames, that means the begin-frames
+   // currently being handled are no longer expected to produce any
+   // compositor-frames. So terminate the reporters.
+@@ -732,6 +753,7 @@ void CompositorFrameReportingController::OnStoppedRequestingBeginFrames() {
+ 
+ void CompositorFrameReportingController::NotifyReadyToCommit(
+     std::unique_ptr<BeginMainFrameMetrics> details) {
++  VS_NO_REPORTS;
+   DCHECK(reporters_[PipelineStage::kBeginMainFrame]);
+   reporters_[PipelineStage::kBeginMainFrame]->SetBlinkBreakdown(
+       std::move(details), begin_main_frame_start_time_);
+diff --git a/cc/metrics/event_metrics.cc b/cc/metrics/event_metrics.cc
+index 5f5b57de..23911c11 100644
+--- a/cc/metrics/event_metrics.cc
++++ b/cc/metrics/event_metrics.cc
+@@ -18,6 +18,12 @@
+ #include "cc/metrics/event_latency_tracing_recorder.h"
+ #include "ui/events/types/event_type.h"
+ 
++#if defined(VENETIUM_SYMBIAN)  // (as in compositor_frame_reporting_controller.cc)
++#define VS_NO_REPORTS return nullptr
++#else
++#define VS_NO_REPORTS static_cast<void>(0)
++#endif
++
+ namespace cc {
+ namespace {
+ 
+@@ -218,6 +224,7 @@ std::unique_ptr<EventMetrics> EventMetrics::Create(
+     ui::EventType type,
+     base::TimeTicks timestamp,
+     std::optional<TraceId> trace_id) {
++  VS_NO_REPORTS;
+   return Create(type, timestamp, base::TimeTicks(), trace_id);
+ }
+ 
+@@ -227,6 +234,7 @@ std::unique_ptr<EventMetrics> EventMetrics::Create(
+     base::TimeTicks timestamp,
+     base::TimeTicks arrived_in_browser_main_timestamp,
+     std::optional<TraceId> trace_id) {
++  VS_NO_REPORTS;
+   // TODO(crbug.com/40160689): We expect that `timestamp` is not null, but there
+   // seems to be some tests that are emitting events with null timestamp. We
+   // should investigate and try to fix those cases and add a `DCHECK` here to
+@@ -271,6 +279,7 @@ std::unique_ptr<EventMetrics> EventMetrics::CreateFromExisting(
+     ui::EventType type,
+     DispatchStage last_dispatch_stage,
+     const EventMetrics* existing) {
++  VS_NO_REPORTS;
+   // Generally, if `existing` is `nullptr` (the existing event is not of an
+   // interesting type), the new event won't be of an interesting type, too, and
+   // we can immediately return `nullptr`. The only exception is some tests that
+@@ -479,6 +488,7 @@ std::unique_ptr<ScrollEventMetrics> ScrollEventMetrics::Create(
+     base::TimeTicks blocking_touch_dispatched_to_renderer,
+     std::optional<TraceId> trace_id,
+     base::TimeTicks scroll_begin_arrival_timestamp) {
++  VS_NO_REPORTS;
+   // TODO(crbug.com/40160689): We expect that `timestamp` is not null, but there
+   // seems to be some tests that are emitting events with null timestamp.  We
+   // should investigate and try to fix those cases and add a `DCHECK` here to
+@@ -519,6 +529,7 @@ std::unique_ptr<ScrollEventMetrics> ScrollEventMetrics::CreateForBrowser(
+     base::TimeTicks timestamp,
+     std::optional<TraceId> trace_id,
+     base::TimeTicks scroll_begin_arrival_timestamp) {
++  VS_NO_REPORTS;
+   return Create(type, input_type, is_inertial, timestamp,
+                 /*arrived_in_browser_main_timestamp=*/base::TimeTicks(),
+                 /*blocking_touch_dispatched_to_renderer=*/base::TimeTicks(),
+@@ -564,6 +575,7 @@ std::unique_ptr<ScrollEventMetrics> ScrollEventMetrics::CreateFromExisting(
+     DispatchStage last_dispatch_stage,
+     const EventMetrics* existing,
+     base::TimeTicks scroll_begin_arrival_timestamp) {
++  VS_NO_REPORTS;
+   // Generally, if `existing` is `nullptr` (the existing event is not of an
+   // interesting type), the new event won't be of an interesting type, too, and
+   // we can immediately return `nullptr`. The only exception is some tests that
+@@ -673,6 +685,7 @@ std::unique_ptr<ScrollUpdateEventMetrics> ScrollUpdateEventMetrics::Create(
+     base::TimeTicks blocking_touch_dispatched_to_renderer,
+     std::optional<TraceId> trace_id,
+     base::TimeTicks scroll_begin_arrival_timestamp) {
++  VS_NO_REPORTS;
+   // TODO(crbug.com/40160689): We expect that `timestamp` is not null, but there
+   // seems to be some tests that are emitting events with null timestamp. We
+   // should investigate and try to fix those cases and add a `DCHECK` here to
+@@ -707,6 +720,7 @@ ScrollUpdateEventMetrics::CreateForBrowser(
+     base::TimeTicks timestamp,
+     TraceId trace_id,
+     base::TimeTicks scroll_begin_arrival_timestamp) {
++  VS_NO_REPORTS;
+   return Create(type, input_type, is_inertial, scroll_update_type, delta,
+                 timestamp,
+                 /*arrived_in_browser_main_timestamp=*/base::TimeTicks(),
+@@ -753,6 +767,7 @@ ScrollUpdateEventMetrics::CreateFromExisting(
+     DispatchStage last_dispatch_stage,
+     const EventMetrics* existing,
+     base::TimeTicks scroll_begin_arrival_timestamp) {
++  VS_NO_REPORTS;
+   // Since the new event is of an interesting type, we expect the existing event
+   // to be of an interesting type, too; which means `existing` should not be
+   // `nullptr`. However, some tests that are not interested in reporting
+@@ -862,6 +877,7 @@ std::unique_ptr<PinchEventMetrics> PinchEventMetrics::Create(
+     ui::ScrollInputType input_type,
+     base::TimeTicks timestamp,
+     TraceId trace_id) {
++  VS_NO_REPORTS;
+   // TODO(crbug.com/40160689): We expect that `timestamp` is not null, but there
+   // seems to be some tests that are emitting events with null timestamp.  We
+   // should investigate and try to fix those cases and add a `DCHECK` here to
+diff --git a/components/input/input_router_config_helper.cc b/components/input/input_router_config_helper.cc
+index e6f1afa2..6b737904 100644
+--- a/components/input/input_router_config_helper.cc
++++ b/components/input/input_router_config_helper.cc
+@@ -23,6 +23,12 @@ PassthroughTouchEventQueue::Config CreateTouchEventQueueConfig(
+   // seconds): a touch its page does not answer in time scrolls anyway, as on
+   // Android.
+   config.touch_ack_timeout_supported = true;
++#if defined(VENETIUM_SYMBIAN)
++  // A phone's page gets a second to say whether it wants a finger's move for
++  // itself, and on a slow one it is busy for longer all the time.
++  config.mobile_touch_ack_timeout_delay = base::Milliseconds(150);
++  config.desktop_touch_ack_timeout_delay = base::Milliseconds(150);
++#endif
+ #else
+   config.touch_ack_timeout_supported = false;
+ #endif
+diff --git a/ui/base/prediction/prediction_metrics_handler.cc b/ui/base/prediction/prediction_metrics_handler.cc
+index e22f7a15..eb8bb402 100644
+--- a/ui/base/prediction/prediction_metrics_handler.cc
++++ b/ui/base/prediction/prediction_metrics_handler.cc
+@@ -57,6 +57,9 @@ void PredictionMetricsHandler::AddRealEvent(const gfx::PointF& pos,
+                                             const base::TimeTicks& time_stamp,
+                                             const base::TimeTicks& frame_time,
+                                             bool scrolling) {
++#if defined(VENETIUM_SYMBIAN)
++  return;
++#endif
+   // Real events should arrive in order over time, and if they aren't then just
+   // bail. Early out instead of DCHECKing in order to handle delegated ink
+   // trails. Delegated ink trails may submit points out of order in a situation
+@@ -105,6 +108,9 @@ void PredictionMetricsHandler::AddPredictedEvent(
+     const base::TimeTicks& time_stamp,
+     const base::TimeTicks& frame_time,
+     bool scrolling) {
++#if defined(VENETIUM_SYMBIAN)
++  return;
++#endif
+   // A prediction can be generated synthetically before any real events have
+   // been processed. In this case, the metrics handler has no ground truth to
+   // compare against, so we must return early to avoid a crash from accessing an
+@@ -146,6 +152,9 @@ void PredictionMetricsHandler::AddPredictedEvent(
+ }
+ 
+ void PredictionMetricsHandler::EvaluatePrediction() {
++#if defined(VENETIUM_SYMBIAN)
++  return;
++#endif
+   while (!predicted_events_queue_.empty()) {
+     // Not enough events to compute the metrics, do not compute for now.
+     if (events_queue_.size() < 2 ||
+diff --git a/components/memory_pressure/system_memory_pressure_evaluator.cc b/components/memory_pressure/system_memory_pressure_evaluator.cc
+index f6f5a156..3459a340 100644
+--- a/components/memory_pressure/system_memory_pressure_evaluator.cc
++++ b/components/memory_pressure/system_memory_pressure_evaluator.cc
+@@ -16,10 +16,71 @@
+ #include "components/memory_pressure/system_memory_pressure_evaluator_mac.h"
+ #elif BUILDFLAG(IS_WIN)
+ #include "components/memory_pressure/system_memory_pressure_evaluator_win.h"
++#elif defined(VENETIUM_SYMBIAN)
++#include <algorithm>
++
++#include "base/logging.h"
++#include "base/system/sys_info.h"
++#include "base/timer/timer.h"
+ #endif
+ 
+ namespace memory_pressure {
+ 
++#if defined(VENETIUM_SYMBIAN)
++namespace {
++
++// Chromium has nobody to tell of a lack of memory on Linux. Here what is
++// "available" is the phone's free RAM without what the engine has already
++// (host/symbian/port.cpp): past it the phone writes the engine's memory to its
++// flash, and gets it back at some 5 MB a second.
++class PhoneEvaluator : public SystemMemoryPressureEvaluator {
++ public:
++  explicit PhoneEvaluator(std::unique_ptr<MemoryPressureVoter> voter)
++      : SystemMemoryPressureEvaluator(std::move(voter)) {
++    timer_.Start(FROM_HERE, base::Seconds(2), this, &PhoneEvaluator::Sample);
++  }
++
++ private:
++  void Sample() {
++    const int64_t mb = 1 << 20;
++    const int64_t total =
++        base::SysInfo::AmountOfTotalPhysicalMemory().InBytes() / mb;
++    const int64_t available =
++        base::SysInfo::AmountOfAvailablePhysicalMemory().InBytes() / mb;
++    const auto was = current_vote();
++    auto now = base::MEMORY_PRESSURE_LEVEL_NONE;
++    if (available * 100 <
++        total * (was == base::MEMORY_PRESSURE_LEVEL_CRITICAL ? 14 : 10)) {
++      now = base::MEMORY_PRESSURE_LEVEL_CRITICAL;
++    } else if (available * 100 <
++               total * (was == base::MEMORY_PRESSURE_LEVEL_NONE ? 20 : 25)) {
++      now = base::MEMORY_PRESSURE_LEVEL_MODERATE;
++    }
++    most_since_ = std::max(most_since_, available);
++    // To give all back takes a second of the page's thread or more: again only
++    // where 8 MB more have been taken since.
++    const bool again = now == base::MEMORY_PRESSURE_LEVEL_CRITICAL &&
++                       available < most_since_ - 8 &&
++                       base::TimeTicks::Now() - told_ > base::Seconds(15);
++    const bool tell = now > was || again;
++    if (tell) {
++      LOG(WARNING) << "memory is short (" << now << "): " << available
++                   << " MB left";
++      told_ = base::TimeTicks::Now();
++      most_since_ = available;
++    }
++    SetCurrentVote(now);
++    SendCurrentVote(tell);
++  }
++
++  base::RepeatingTimer timer_;
++  base::TimeTicks told_;
++  int64_t most_since_ = 0;
++};
++
++}  // namespace
++#endif  // defined(VENETIUM_SYMBIAN)
++
+ const base::TimeDelta SystemMemoryPressureEvaluator::kRenotifyVotePeriod =
+     base::Seconds(5);
+ 
+@@ -39,6 +100,8 @@ SystemMemoryPressureEvaluator::CreateDefaultSystemEvaluator(
+       std::make_unique<memory_pressure::win::SystemMemoryPressureEvaluator>(
+           monitor->CreateVoter());
+   return evaluator;
++#elif defined(VENETIUM_SYMBIAN)
++  return std::make_unique<PhoneEvaluator>(monitor->CreateVoter());
+ #else
+   // Chrome OS and Chromecast evaluators are created in separate components.
+   return nullptr;
+diff --git a/cc/input/input_handler.cc b/cc/input/input_handler.cc
+index d9e6fa9c..e1661179 100644
+--- a/cc/input/input_handler.cc
++++ b/cc/input/input_handler.cc
+@@ -302,7 +302,8 @@ InputHandler::ScrollStatus InputHandler::ScrollBegin(ScrollState* scroll_state,
+ 
+   DidLatchToScroller(*scroll_state, type);
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // (--vi-scrolls: the log says what moves under the finger, and what for the
+   // page's thread has to draw it.)
+   static const bool tells =
+diff --git a/cc/scheduler/scheduler.cc b/cc/scheduler/scheduler.cc
+index 39e3c854..55ff9697 100644
+--- a/cc/scheduler/scheduler.cc
++++ b/cc/scheduler/scheduler.cc
+@@ -41,7 +41,7 @@
+ #include "third_party/perfetto/include/perfetto/tracing/track_event_args.h"
+ #include "third_party/perfetto/protos/perfetto/trace/track_event/chrome_compositor_scheduler_state.pbzero.h"
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/scroll_meter.h"
+ #include "base/logging.h"
+ #endif
+@@ -50,7 +50,8 @@ namespace cc {
+ 
+ namespace {
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+ // The last picture's DrawResult, for the log.
+ std::atomic<int> g_last_draw_result = 0;
+ std::atomic<bool> g_can_draw = false;
+@@ -148,7 +149,8 @@ void Scheduler::SetShouldWarmUp() {
+ }
+ 
+ void Scheduler::SetCanDraw(bool can_draw) {
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   g_can_draw = can_draw;
+ #endif
+   state_machine_->SetCanDraw(can_draw);
+@@ -502,7 +504,8 @@ bool Scheduler::OnBeginFrameDerivedImpl(const viz::BeginFrameArgs& args) {
+     return false;
+   }
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // With one processor the frames of a scroll take nearly all of its time, and
+   // what draws the parts that come into sight gets behind. So a frame that had
+   // some missing is followed by none: half the frames, with all there is to
+@@ -980,7 +983,8 @@ void Scheduler::DrawIfPossible() {
+   compositor_timing_history_->WillDraw();
+   state_machine_->WillDraw();
+   DrawResult result = client_->ScheduledActionDrawIfPossible();
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   g_last_draw_result = static_cast<int>(result);
+ #endif
+   state_machine_->DidDraw(result);
+diff --git a/cc/tiles/image_decode_cache_utils.cc b/cc/tiles/image_decode_cache_utils.cc
+index b78d3246..52ef5d4a 100644
+--- a/cc/tiles/image_decode_cache_utils.cc
++++ b/cc/tiles/image_decode_cache_utils.cc
+@@ -27,7 +27,12 @@ size_t ImageDecodeCacheUtils::GetWorkingSetBytesForImageDecode(
+     // both gpu and software.
+     constexpr base::ByteSize kImageDecodeMemoryThreshold = base::GiBU(4);
+     if (using_low_memory_policy) {
++#if defined(VENETIUM_SYMBIAN)
++      // (A phone's screen is less than one of them.)
++      decoded_image_working_set_budget = base::MiBU(12);
++#else
+       decoded_image_working_set_budget = base::MiBU(32);
++#endif
+     } else if (base::SysInfo::AmountOfTotalPhysicalMemory() >=
+                kImageDecodeMemoryThreshold) {
+       decoded_image_working_set_budget = base::MiBU(256);
+diff --git a/cc/tiles/picture_layer_tiling_set.cc b/cc/tiles/picture_layer_tiling_set.cc
+index 8cd8b8fb..2ad8b4be 100644
+--- a/cc/tiles/picture_layer_tiling_set.cc
++++ b/cc/tiles/picture_layer_tiling_set.cc
+@@ -14,6 +14,8 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/command_line.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/memory/ptr_util.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/trace_event/trace_event.h"
+@@ -38,8 +40,28 @@ inline float LargerRatio(float float1, float float2) {
+   return float1 > float2 ? float1 / float2 : float2 / float1;
+ }
+ 
++#if defined(VENETIUM_SYMBIAN)
++// 96 pixels of an E7's screen were drawn ahead, and nothing more while the
++// processor had nothing to do between two swipes: each swipe, which goes some 800
++// pixels, began with blank tiles, and an ARM11 draws one in 50 to 250 ms.
++const float kMaxSoonBorderDistanceInScreenPixels = 960.f;
++float SoonBorderPercentage() {
++  // (--vs-soon=100: another share of the screen's height.)
++  static const float share = [] {
++    int percent = 0;
++    return base::StringToInt(
++               base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++                   "vs-soon"),
++               &percent)
++               ? percent / 100.f
++               : 1.f;
++  }();
++  return share;
++}
++#else
+ const float kSoonBorderDistanceViewportPercentage = 0.15f;
+ const float kMaxSoonBorderDistanceInScreenPixels = 312.f;
++#endif
+ 
+ }  // namespace
+ 
+@@ -469,7 +491,11 @@ gfx::Rect PictureLayerTilingSet::ComputeSoonBorderRect(
+   int max_dimension = std::max(visible_rect.width(), visible_rect.height());
+   int distance =
+       std::min<int>(kMaxSoonBorderDistanceInScreenPixels * ideal_contents_scale,
++#if defined(VENETIUM_SYMBIAN)
++                    max_dimension * SoonBorderPercentage());
++#else
+                     max_dimension * kSoonBorderDistanceViewportPercentage);
++#endif
+ 
+   gfx::Rect soon_border_rect = visible_rect;
+   soon_border_rect.Inset(-distance);
+diff --git a/cc/tiles/tile_manager.cc b/cc/tiles/tile_manager.cc
+index 053025af..5e409140 100644
+--- a/cc/tiles/tile_manager.cc
++++ b/cc/tiles/tile_manager.cc
+@@ -12,6 +12,7 @@
+ #include <optional>
+ #include <string>
+ 
++#include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/json/json_writer.h"
+@@ -92,6 +93,16 @@ class DispatchingImageProvider : public ImageProvider {
+   PaintWorkletImageProvider paint_worklet_image_provider_;
+ };
+ 
++#if defined(VENETIUM_SYMBIAN)
++// (--vi-scrolls=tiles: when each tile was asked for and drawn.)
++bool TellsTiles() {
++  static const bool tells =
++      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++          "vi-scrolls") == "tiles";
++  return tells;
++}
++#endif
++
+ class RasterTaskImpl : public TileTask {
+  public:
+   RasterTaskImpl(TileManager* tile_manager,
+@@ -155,9 +166,22 @@ class RasterTaskImpl : public TileTask {
+ 
+     DCHECK(raster_source_);
+ 
++#if defined(VENETIUM_SYMBIAN)
++    const base::TimeTicks began =
++        TellsTiles() ? base::TimeTicks::Now() : base::TimeTicks();
++#endif
+     raster_buffer_->Playback(raster_source_.get(), content_rect_,
+                              invalid_content_rect_, new_content_id_,
+                              raster_transform_, playback_settings_, url_);
++#if defined(VENETIUM_SYMBIAN)
++    if (TellsTiles()) {
++      const base::TimeTicks now = base::TimeTicks::Now();
++      LOG(WARNING) << "tile " << content_rect_.ToString() << " of layer "
++                   << layer_id_ << ": waited "
++                   << (began - asked_for_).InMilliseconds() << " ms, drawn in "
++                   << (now - began).InMilliseconds();
++    }
++#endif
+   }
+ 
+   // Overridden from TileTask:
+@@ -205,6 +229,9 @@ class RasterTaskImpl : public TileTask {
+   DispatchingImageProvider image_provider_;
+   const GURL url_;
+   const ScrollOffsetMap raster_inducing_scroll_offsets_;
++#if defined(VENETIUM_SYMBIAN)
++  const base::TimeTicks asked_for_ = base::TimeTicks::Now();
++#endif
+ };
+ 
+ TaskCategory TaskCategoryForTileTask(TileTask* task,
+@@ -918,14 +945,24 @@ TileManager::PrioritizedWorkToSchedule TileManager::AssignGpuMemoryToTiles() {
+   std::unique_ptr<EvictionTilePriorityQueue> eviction_priority_queue;
+   PrioritizedWorkToSchedule work_to_schedule;
+   const bool raster_occluded_tiles = ShouldRasterOccludedTiles();
++#if defined(VENETIUM_SYMBIAN)
++  const char* ended = "no more tiles";
++  TilePriority last;
++#endif
+   for (; !raster_priority_queue->IsEmpty(); raster_priority_queue->Pop()) {
+     const PrioritizedTile& prioritized_tile = raster_priority_queue->Top();
+     Tile* tile = prioritized_tile.tile();
+     TilePriority priority = prioritized_tile.priority();
++#if defined(VENETIUM_SYMBIAN)
++    last = priority;
++#endif
+ 
+     if (TilePriorityViolatesMemoryPolicy(priority)) {
+       TRACE_EVENT_INSTANT(
+           "cc", "TileManager::AssignGpuMemory tile violates memory policy");
++#if defined(VENETIUM_SYMBIAN)
++      ended = "the policy";
++#endif
+       break;
+     }
+ 
+@@ -989,6 +1026,9 @@ TileManager::PrioritizedWorkToSchedule TileManager::AssignGpuMemoryToTiles() {
+     if (work_to_schedule.tiles_to_raster.size() >=
+         scheduled_raster_task_limit_) {
+       all_tiles_that_need_to_be_rasterized_are_scheduled_ = false;
++#if defined(VENETIUM_SYMBIAN)
++      ended = "enough at a time";
++#endif
+       break;
+     }
+ 
+@@ -1030,6 +1070,9 @@ TileManager::PrioritizedWorkToSchedule TileManager::AssignGpuMemoryToTiles() {
+         had_enough_memory_to_schedule_tiles_needed_now = false;
+       }
+       all_tiles_that_need_to_be_rasterized_are_scheduled_ = false;
++#if defined(VENETIUM_SYMBIAN)
++      ended = "no memory";
++#endif
+       break;
+     }
+ 
+@@ -1070,6 +1113,19 @@ TileManager::PrioritizedWorkToSchedule TileManager::AssignGpuMemoryToTiles() {
+   // as possible to stay within the memory limit.
+   eviction_priority_queue = FreeTileResourcesUntilUsageIsWithinLimit(
+       std::move(eviction_priority_queue), hard_memory_limit, &memory_usage);
++#if defined(VENETIUM_SYMBIAN)
++  if (TellsTiles() && running_on_renderer_process_) {
++    LOG(WARNING) << "tiles: " << work_to_schedule.tiles_to_raster.size()
++                 << " to draw, until " << ended << " (" << last.priority_bin
++                 << ", " << last.distance_to_visible << " away); "
++                 << memory_usage.memory_bytes() / 1024 << " KB of "
++                 << soft_memory_limit.memory_bytes() / 1024 << "/"
++                 << hard_memory_limit.memory_bytes() / 1024 << ", priority "
++                 << global_state_.tree_priority << ", "
++                 << work_to_schedule.tiles_to_process_for_images.size()
++                 << " for images only";
++  }
++#endif
+ 
+   // At this point, if we ran out of memory when allocating resources and we
+   // couldn't go past even the NOW bin, this means we have evicted resources
+diff --git a/cc/trees/image_animation_controller.cc b/cc/trees/image_animation_controller.cc
+index 722b7507..8d4c4a97 100644
+--- a/cc/trees/image_animation_controller.cc
++++ b/cc/trees/image_animation_controller.cc
+@@ -13,7 +13,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/old_processor.h"
+ #include "base/ios/ornament_share.h"
+ #include "base/ios/scroll_meter.h"
+@@ -46,7 +46,7 @@ base::TimeTicks SnappedTickTimeFromFrameTime(
+ // How long an old processor lets images wait for each other: see
+ // InvalidationScheduler::Schedule().
+ base::TimeDelta LongestWaitForOthers() {
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   return base::ios::OrnamentPauseOnPageThread();
+ #else
+   return base::TimeDelta();
+@@ -626,7 +626,7 @@ void ImageAnimationController::InvalidationScheduler::Schedule(
+     return;
+   }
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   // Every image has a clock of its own, and a forum's page has a dozen smileys
+   // in sight: tiles drawn again and layers composited 60 times a second, for
+   // one of them each time. An old processor has those that are due by then go
+@@ -687,7 +687,8 @@ void ImageAnimationController::InvalidationScheduler::RequestBeginFrame() {
+       "ImageAnimationController::InvalidationScheduler::RequestBeginFrame");
+   DCHECK_EQ(state_, InvalidationState::kPendingRequestBeginFrame);
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   if (const base::TimeDelta wait = base::ios::OrnamentShare::Get().Frame();
+       !wait.is_zero()) {
+     next_animation_time_ = base::TimeTicks::Now() + wait;
+diff --git a/cc/trees/layer_tree_host_impl.cc b/cc/trees/layer_tree_host_impl.cc
+index 8645078a..de69df11 100644
+--- a/cc/trees/layer_tree_host_impl.cc
++++ b/cc/trees/layer_tree_host_impl.cc
+@@ -49,7 +49,7 @@
+ #include "base/types/optional_ref.h"
+ #include "build/build_config.h"
+ #include "build/chromeos_buildflags.h"
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/old_processor.h"
+ #include "base/ios/ornament_share.h"
+ #include "base/ios/scroll_meter.h"
+@@ -193,7 +193,7 @@ constexpr auto kPaintedOrnamentPauseInScroll = base::Seconds(1);
+ base::TimeDelta OrnamentPause(bool painted) {
+   static const std::pair<base::TimeDelta, base::TimeDelta> pauses = [] {
+     std::pair<base::TimeDelta, base::TimeDelta> result;
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+     result = {base::ios::OrnamentPauseOnCompositor(),
+               base::ios::OrnamentPauseOnPageThread()};
+ #endif
+@@ -1355,7 +1355,8 @@ DrawResult LayerTreeHostImpl::CalculateRenderPasses(FrameData* frame,
+ 
+         num_missing_tiles += append_quads_data.num_missing_tiles;
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+         // (--vi-scrolls=where: whose they are.)
+         if (append_quads_data.num_missing_tiles > 0 &&
+             base::ios::ScrollMeter::Get().on()) {
+@@ -1419,7 +1420,8 @@ DrawResult LayerTreeHostImpl::CalculateRenderPasses(FrameData* frame,
+       has_layers_with_tracked_element_rects;
+ 
+   bool gives_up = true;
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // A draw that is given up has cost as much as one that is shown, and left as
+   // little time for the tiles it is given up for. And the scheduler goes on so,
+   // at each beat, until the page's thread has come to its next frame: a page
+@@ -1519,7 +1521,8 @@ DrawResult LayerTreeHostImpl::CalculateRenderPasses(FrameData* frame,
+     }
+   }
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   if (num_missing_tiles > 0) {
+     base::ios::ScrollMeter::Get().HasBlankParts(
+         frame->checkerboarded_needs_record);
+@@ -5345,7 +5348,8 @@ base::TimeDelta LayerTreeHostImpl::DelayOfNextAnimationFrame() const {
+   }
+   base::TimeDelta delay =
+       endless ? OrnamentPause(only_painted) : base::TimeDelta();
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   delay = base::ios::OrnamentShare::Get().Rest(delay);
+ #endif
+   if (consecutive_frames_without_damage_ >=
+@@ -5396,7 +5400,8 @@ void LayerTreeHostImpl::OnDelayedAnimationFrame(base::TimeTicks time) {
+   // (Unless one was asked for that came sooner.)
+   if (time == delayed_animation_frame_time_) {
+     delayed_animation_frame_time_ = base::TimeTicks();
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+     if (const base::TimeDelta wait = base::ios::OrnamentShare::Get().Frame();
+         !wait.is_zero()) {
+       delayed_animation_frame_time_ = base::TimeTicks::Now() + wait;
+diff --git a/cc/trees/proxy_main.cc b/cc/trees/proxy_main.cc
+index 4eeedda5..95930b41 100644
+--- a/cc/trees/proxy_main.cc
++++ b/cc/trees/proxy_main.cc
+@@ -48,7 +48,7 @@
+ #include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
+ #include "third_party/perfetto/include/perfetto/tracing/track.h"
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/old_processor.h"
+ #endif
+ 
+@@ -66,7 +66,8 @@ namespace {
+ // One that does change something ends it, and so does the user's input: nothing
+ // waits for a second after.
+ BASE_FEATURE(kHoldFramesWithoutUpdates,
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT
+@@ -109,7 +110,7 @@ base::TimeDelta ShortestHold() {
+       return base::TimeDelta();
+     }
+     base::TimeDelta pause = kHoldFramesWithoutUpdatesFor.Get();
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+     if (pause.is_zero()) {
+       pause = base::ios::OrnamentPauseOnPageThread();
+     }
+diff --git a/components/discardable_memory/service/discardable_shared_memory_manager.cc b/components/discardable_memory/service/discardable_shared_memory_manager.cc
+index 16cb5a9d..42fa2ef9 100644
+--- a/components/discardable_memory/service/discardable_shared_memory_manager.cc
++++ b/components/discardable_memory/service/discardable_shared_memory_manager.cc
+@@ -174,7 +174,10 @@ uint64_t GetDefaultMaxBytes() {
+   // not all Chromecast devices.
+   uint64_t default_max_bytes = 64 * kMegabyte;
+ #else
+-#if BUILDFLAG(IS_ANDROID)
++#if defined(VENETIUM_SYMBIAN)
++  // (An eighth of it is had below: 8 MB of decoded images, ten screens of an E7.)
++  uint64_t default_max_bytes = 64 * kMegabyte;
++#elif BUILDFLAG(IS_ANDROID)
+   // Limits the number of FDs used to 32, assuming a 4MB allocation size.
+   uint64_t default_max_bytes = 128 * kMegabyte;
+ #elif BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
+diff --git a/components/viz/service/display/direct_renderer.cc b/components/viz/service/display/direct_renderer.cc
+index 3151454a..4c9397de 100644
+--- a/components/viz/service/display/direct_renderer.cc
++++ b/components/viz/service/display/direct_renderer.cc
+@@ -221,7 +221,8 @@ void DirectRenderer::DrawFrame(
+   auto* root_render_pass = render_passes_in_draw_order->back().get();
+   DCHECK(root_render_pass);
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // (--vi-scrolls: the log says which parts of the screen are drawn into a
+   // picture of their own first, as they change.)
+   static const bool tells =
+diff --git a/components/viz/service/display/software_renderer.cc b/components/viz/service/display/software_renderer.cc
+index 9baf51bd..6e58e67c 100644
+--- a/components/viz/service/display/software_renderer.cc
++++ b/components/viz/service/display/software_renderer.cc
+@@ -4,6 +4,12 @@
+ 
+ #include "components/viz/service/display/software_renderer.h"
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "base/command_line.h"
++#include "base/ios/scroll_meter.h"
++#include "base/logging.h"
++#endif
++
+ #include <cmath>
+ #include <algorithm>
+ #include <optional>
+@@ -148,7 +154,7 @@ bool SoftwareRenderer::CanPartialSwap() {
+ void SoftwareRenderer::BeginDrawingFrame() {
+   TRACE_EVENT0("viz", "SoftwareRenderer::BeginDrawingFrame");
+ #if defined(VENETIUM_SYMBIAN)
+-  on_screen_ = screen_ && ScreenCanDrawFrame();
++  on_screen_ = ScreenCanDrawFrame() && screen_;
+ #endif
+ }
+ 
+@@ -176,6 +182,12 @@ void SoftwareRenderer::FinishDrawingFrame() {
+       canvas_is_old_ = false;
+     }
+   }
++#endif
++#if defined(VENETIUM_SYMBIAN)
++  if ((root_canvas_ || on_screen_) &&
++      !current_frame()->root_damage_rect.IsEmpty()) {
++    base::ios::ScrollMeter::Get().Shown();
++  }
+ #endif
+   if (root_canvas_)
+     output_device_->EndPaint();
+@@ -444,18 +456,23 @@ void SoftwareRenderer::DoDrawQuad(const DrawQuad* quad,
+ }
+ 
+ #if defined(VENETIUM_SYMBIAN)
+-bool SoftwareRenderer::ScreenCanDrawFrame() {
++// Why the chip cannot draw this frame's root pass; null: it can.
++const char* SoftwareRenderer::WhyNotOnScreen() {
+   const AggregatedRenderPass* root = current_frame()->root_render_pass;
+   if (!root->copy_requests.empty()) {
+-    return false;
++    return "a copy is asked for";
+   }
+   for (const DrawQuad* quad : root->quad_list) {
+     const SharedQuadState* state = quad->shared_quad_state;
+     if (state->sorting_context_id != 0 ||
+-        state->blend_mode != SkBlendMode::kSrcOver ||
+-        !state->mask_filter_info.IsEmpty() ||
+         state->quad_to_target_transform.HasPerspective()) {
+-      return false;
++      return "depth";
++    }
++    if (state->blend_mode != SkBlendMode::kSrcOver) {
++      return "a blend mode";
++    }
++    if (!state->mask_filter_info.IsEmpty()) {
++      return "rounded corners";
+     }
+     switch (quad->material) {
+       case DrawQuad::Material::kSolidColor:
+@@ -467,23 +484,47 @@ bool SoftwareRenderer::ScreenCanDrawFrame() {
+             texture->background_color != SkColors::kTransparent ||
+             resource_provider()->GetOrigin(texture->resource_id) ==
+                 kBottomLeft_GrSurfaceOrigin) {
+-          return false;
++          return "a texture of another kind";
+         }
+         break;
+       }
+       case DrawQuad::Material::kAggregatedRenderPass: {
+         const auto* pass = AggregatedRenderPassDrawQuad::MaterialCast(quad);
+-        if (!pass->filters.IsEmpty() || !pass->backdrop_filters.IsEmpty() ||
+-            pass->mask_resource_id()) {
+-          return false;
++        if (!pass->filters.IsEmpty()) {
++          return "a filter";
++        }
++        if (!pass->backdrop_filters.IsEmpty() || pass->mask_resource_id()) {
++          return "a mask or a filtered backdrop";
+         }
+         break;
+       }
+       default:
+-        return false;
++        return "a quad of another kind";
+     }
+   }
+-  return true;
++  return nullptr;
++}
++
++bool SoftwareRenderer::ScreenCanDrawFrame() {
++  const char* why = WhyNotOnScreen();
++  // (--vi-scrolls: how many frames in a row, and what else they have.)
++  static const bool tells =
++      base::CommandLine::ForCurrentProcess()->HasSwitch("vi-scrolls");
++  static const char* before = nullptr;
++  static int frames = 0;
++  if (tells && why != before) {
++    LOG(WARNING) << "after " << frames << " frames "
++                 << (before ? "of the processor's: " : "of the chip's: ")
++                 << (why ? why : "all is for the chip") << "; "
++                 << current_frame()->root_render_pass->quad_list.size()
++                 << " quads, "
++                 << current_frame()->render_passes_in_draw_order->size()
++                 << " passes";
++    before = why;
++    frames = 0;
++  }
++  ++frames;
++  return !why;
+ }
+ 
+ void SoftwareRenderer::DrawQuadOnScreen(const DrawQuad* quad) {
+diff --git a/components/viz/service/display/software_renderer.h b/components/viz/service/display/software_renderer.h
+index 52107dc0..f3d3a058 100644
+--- a/components/viz/service/display/software_renderer.h
++++ b/components/viz/service/display/software_renderer.h
+@@ -123,6 +123,7 @@ class VIZ_SERVICE_EXPORT SoftwareRenderer : public DirectRenderer {
+ #if defined(VENETIUM_SYMBIAN)
+   // Whether the graphics chip can draw all there is in the frame's root pass.
+   bool ScreenCanDrawFrame();
++  const char* WhyNotOnScreen();
+   void DrawQuadOnScreen(const DrawQuad* quad);
+ 
+   std::unique_ptr<venetium::Screen> screen_;
+diff --git a/content/browser/renderer_host/render_widget_host_view_aura.cc b/content/browser/renderer_host/render_widget_host_view_aura.cc
+index f6fb54b9..3a685a33 100644
+--- a/content/browser/renderer_host/render_widget_host_view_aura.cc
++++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
+@@ -25,6 +25,13 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
++#if defined(VENETIUM_SYMBIAN)
++#include <vs_host.h>
++
++#include "base/ios/scroll_meter.h"
++extern "C" long vs_syscall(long n, long a, long b, long c, long d, long e,
++                           long f);
++#endif
+ #include "cc/layers/layer.h"
+ #include "cc/trees/layer_tree_settings.h"
+ #include "components/input/cursor_manager.h"
+@@ -736,7 +743,41 @@ void RenderWidgetHostViewAura::NotifyHostAndDelegateOnWasShown(
+ #endif
+ }
+ 
++#if defined(VENETIUM_SYMBIAN)
++namespace {
++
++// A page begins to move under the finger, and has come to rest (as
++// render_widget_host_view_ios.mm has it).
++void ScrollBegins() {
++  base::ios::ScrollMeter::Get().Begin(/*leave_beats=*/true);
++  vs_syscall(VS_SYS_scrolling, 1, 0, 0, 0, 0, 0);
++}
++
++void ScrollEnds() {
++  if (!base::ios::ScrollMeter::Get().on()) {
++    return;
++  }
++  vs_syscall(VS_SYS_scrolling, 0, 0, 0, 0, 0, 0);
++  // (With --vi-scrolls each is told, else a bad one.)
++  const auto scroll = base::ios::ScrollMeter::Get().End();
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("vi-scrolls") ||
++      (scroll.lasted >= 500 &&
++       (scroll.longest > 500 || scroll.shown * 1000 < 8 * scroll.lasted))) {
++    LOG(WARNING) << "a scroll of " << scroll.lasted << " ms: " << scroll.shown
++                 << " pictures, " << scroll.blank
++                 << " of them with blank parts (" << scroll.not_painted
++                 << " not painted by the page yet), up to " << scroll.longest
++                 << " ms after the finger";
++  }
++}
++
++}  // namespace
++#endif
++
+ void RenderWidgetHostViewAura::HideImpl() {
++#if defined(VENETIUM_SYMBIAN)
++  ScrollEnds();
++#endif
+   CHECK(delegated_frame_host_) << "Cannot be invoked during destruction.";
+   CHECK(visibility_ == Visibility::HIDDEN ||
+         visibility_ == Visibility::OCCLUDED);
+@@ -1319,6 +1360,16 @@ void RenderWidgetHostViewAura::GestureEventAck(
+           event_type == blink::WebGestureEvent::Type::kGestureScrollBegin);
+     }
+   }
++#if defined(VENETIUM_SYMBIAN)
++  if (event_type == blink::WebGestureEvent::Type::kGestureScrollBegin) {
++    ScrollBegins();
++  } else if (event_type == blink::WebGestureEvent::Type::kGestureScrollEnd) {
++    ScrollEnds();
++  } else if (event_type == blink::WebGestureEvent::Type::kGestureScrollUpdate &&
++             ack_result == blink::mojom::InputEventResultState::kConsumed) {
++    base::ios::ScrollMeter::Get().Moved(event.TimeStamp());
++  }
++#endif
+ 
+   if (overscroll_controller_) {
+     overscroll_controller_->ReceivedEventACK(
+@@ -2860,6 +2911,9 @@ void RenderWidgetHostViewAura::OnRenderFrameMetadataChangedAfterActivation(
+ // RenderWidgetHostViewAura, private:
+ 
+ RenderWidgetHostViewAura::~RenderWidgetHostViewAura() {
++#if defined(VENETIUM_SYMBIAN)
++  ScrollEnds();
++#endif
+   host()->render_frame_metadata_provider()->RemoveObserver(this);
+ 
+   // Ask the RWH to drop reference to us.
+diff --git a/content/browser/service_worker/service_worker_registry.cc b/content/browser/service_worker/service_worker_registry.cc
+index d7a984ad..33bef15e 100644
+--- a/content/browser/service_worker/service_worker_registry.cc
++++ b/content/browser/service_worker/service_worker_registry.cc
+@@ -43,7 +43,7 @@
+ #include "third_party/perfetto/include/perfetto/tracing/track_event_args.h"
+ #include "url/origin.h"
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/left_out.h"
+ #endif
+ 
+@@ -332,7 +332,7 @@ void ServiceWorkerRegistry::FindRegistrationForClientUrl(
+       "URL", client_url.spec());
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   if (base::ios::LeaveOutServiceWorkers()) {
+     // (Also those that an earlier version of the app has registered.)
+     CompleteFindNow(nullptr, blink::ServiceWorkerStatusCode::kErrorNotFound,
+diff --git a/content/renderer/render_frame_impl.cc b/content/renderer/render_frame_impl.cc
+index 25d45d64..2fb70975 100644
+--- a/content/renderer/render_frame_impl.cc
++++ b/content/renderer/render_frame_impl.cc
+@@ -2496,7 +2496,8 @@ void RenderFrameImpl::NotifyResourceLoadCompleted(
+     blink::mojom::ResourceLoadInfoPtr resource_load_info,
+     const network::URLLoaderCompletionStatus& status) {
+   DidCompleteResponse(resource_load_info->request_id, status);
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // Venetium for iOS: those who want to know of every file a page has loaded
+   // are parts of Chrome's (its metrics, its predictor, its password manager).
+   return;
+diff --git a/third_party/blink/common/features.cc b/third_party/blink/common/features.cc
+index 76374750..5e2aa1f7 100644
+--- a/third_party/blink/common/features.cc
++++ b/third_party/blink/common/features.cc
+@@ -752,7 +752,10 @@ BASE_FEATURE_PARAM(int,
+                    kCullRectPixelDistanceToExpand,
+                    &kExpandCompositedCullRect,
+                    "pixels",
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_FUCHSIA) || BUILDFLAG(IS_IOS)
++#if defined(VENETIUM_SYMBIAN)
++                   // (Three of a phone's screens.)
++                   1000
++#elif BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_FUCHSIA) || BUILDFLAG(IS_IOS)
+                    2000
+ #else
+                    4000
+@@ -1685,7 +1688,8 @@ BASE_FEATURE_PARAM(base::TimeDelta,
+                    kTimeoutForLowPriorityAsyncScriptExecution,
+                    &kLowPriorityAsyncScriptExecution,
+                    "low_pri_async_exec_timeout",
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+                    // (The processors are some ten times slower. But pages wait
+                    // for scripts of theirs that other hosts have, some for no
+                    // longer than 3 s.)
+@@ -1701,7 +1705,8 @@ BASE_FEATURE_PARAM(base::TimeDelta,
+                    kLowPriorityAsyncScriptExecutionFeatureLimitParam,
+                    &kLowPriorityAsyncScriptExecution,
+                    "low_pri_async_exec_feature_limit",
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+                    base::Seconds(40)
+ #else
+                    base::Seconds(3)
+@@ -2548,7 +2553,8 @@ BASE_FEATURE(kStopInBackground,
+ // (32-bit iOS: one process has every tab, on one or two slow cores.)
+ #if (BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CAST_ANDROID) && \
+      !BUILDFLAG(IS_DESKTOP_ANDROID)) ||                      \
+-    (BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS))
++    ((BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) &&     \
++     defined(ARCH_CPU_32_BITS))
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT
+diff --git a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc b/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
+index a85c845e..88af33e9 100644
+--- a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
++++ b/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
+@@ -34,9 +34,22 @@ ScriptPromiseResolverBase::ScriptPromiseResolverBase(
+   // excepiton, so make sure we don't get here with one.
+   v8::Isolate* isolate = script_state->GetIsolate();
+   ExceptionState::AssertNoPendingException(isolate);
+-  resolver_.Reset(
+-      isolate,
+-      v8::Promise::Resolver::New(script_state->GetContext()).ToLocalChecked());
++  v8::Local<v8::Promise::Resolver> resolver;
++  if (!v8::Promise::Resolver::New(script_state->GetContext())
++           .ToLocal(&resolver)) {
++    // Venetium: the script of a page that is left ends here
++    // (web_left_page.cc), in the middle of a call of Blink's that has a promise
++    // to make: dzen.ru's handler of `beforeunload` calls fetch(). Without one the
++    // whole browser ended. So the script ends right after.
++    const bool ends = isolate->IsExecutionTerminating();
++    isolate->CancelTerminateExecution();
++    resolver =
++        v8::Promise::Resolver::New(script_state->GetContext()).ToLocalChecked();
++    if (ends) {
++      isolate->TerminateExecution();
++    }
++  }
++  resolver_.Reset(isolate, resolver);
+   if (RuntimeEnabledFeatures::LongAnimationFrameSourceCharPositionEnabled()) {
+     lazy_source_location_ = LazySourceLocation::FromCurrentStack(isolate);
+   } else {
+diff --git a/third_party/blink/renderer/bindings/core/v8/v8_gc_for_context_dispose.cc b/third_party/blink/renderer/bindings/core/v8/v8_gc_for_context_dispose.cc
+index 0735983b..c1e33054 100644
+--- a/third_party/blink/renderer/bindings/core/v8/v8_gc_for_context_dispose.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_gc_for_context_dispose.cc
+@@ -39,9 +39,102 @@
+ #include "third_party/blink/renderer/platform/wtf/std_lib_extras.h"
+ #include "v8/include/v8.h"
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include <vs_host.h>
++
++#include <string>
++#include <vector>
++
++#include "base/command_line.h"
++#include "base/logging.h"
++#include "base/no_destructor.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_split.h"
++#include "base/task/single_thread_task_runner.h"
++#include "base/timer/elapsed_timer.h"
++#include "partition_alloc/memory_reclaimer.h"
++#include "third_party/blink/renderer/platform/instrumentation/instance_counters.h"
++#include "third_party/blink/renderer/platform/scheduler/public/thread.h"
++#include "third_party/blink/renderer/platform/scheduler/public/thread_scheduler.h"
++#include "third_party/blink/renderer/platform/wtf/functional.h"
++#include "v8/include/v8-outer-script.h"
++
++extern "C" long vs_syscall(long n, long a, long b, long c, long d, long e,
++                           long f);
++#endif
++
+ namespace blink {
+ namespace {
+ 
++#if defined(VENETIUM_SYMBIAN)
++int EngineMemoryMB() {
++  VsMemory memory = {};
++  vs_syscall(VS_SYS_memory, reinterpret_cast<long>(&memory), 0, 0, 0, 0, 0);
++  return static_cast<int>(memory.mapped >> 20);
++}
++
++// One process has every page here, and a phone 130 MB for it: a page of a heavy
++// site stayed whole, 60 to 100 MB of it, while the next one loaded, and for
++// minutes after. (V8 collects when its heap has grown, and what is of Blink's
++// goes with that.) Most of the heap is garbage now, so that this takes little
++// time for what it gives back.
++//   At once, before the next page has much of its own: three seconds later an E7
++// took six for it, most of them waiting for its flash.
++// (--vs-let-go=200,3000: other pauses, in milliseconds, each after the one
++// before.)
++const std::vector<int>& LetGo() {
++  static const base::NoDestructor<std::vector<int>> pauses([] {
++    std::vector<int> given;
++    for (const std::string& one : base::SplitString(
++             base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++                 "vs-let-go"),
++             ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
++      int pause = 0;
++      if (base::StringToInt(one, &pause)) {
++        given.push_back(pause);
++      }
++    }
++    return given.empty() ? std::vector<int>{50} : given;
++  }());
++  return *pauses;
++}
++int g_pages_left = 0;
++
++void CollectPageLeft(v8::Isolate* isolate, int page, unsigned time) {
++  if (page != g_pages_left) {
++    return;  // Another one has been left since.
++  }
++  constexpr size_t kWorthCollecting = 5 * 1024 * 1024;
++  v8::HeapStatistics heap;
++  isolate->GetHeapStatistics(&heap);
++  if (heap.total_heap_size() + ProcessHeap::TotalAllocatedObjectSize() >
++      kWorthCollecting) {
++    const int before = EngineMemoryMB();
++    base::ElapsedTimer timer;
++    v8::CollectAllWithoutStack(isolate);
++    ::partition_alloc::MemoryReclaimer::Instance()->ReclaimAll();
++    LOG(WARNING) << "a page left gave back " << before - EngineMemoryMB()
++                 << " of " << before << " MB in "
++                 << timer.Elapsed().InMilliseconds() << " ms; still there: "
++                 << InstanceCounters::CounterValue(
++                        InstanceCounters::kDocumentCounter)
++                 << " documents, "
++                 << InstanceCounters::CounterValue(
++                        InstanceCounters::kNodeCounter)
++                 << " nodes, "
++                 << InstanceCounters::CounterValue(
++                        InstanceCounters::kFrameCounter)
++                 << " frames";
++  }
++  if (++time < LetGo().size()) {
++    ThreadScheduler::Current()->V8TaskRunner()->PostNonNestableDelayedTask(
++        FROM_HERE,
++        BindOnce(&CollectPageLeft, Unretained(isolate), page, time),
++        base::Milliseconds(LetGo()[time]));
++  }
++}
++#endif  // defined(VENETIUM_SYMBIAN)
++
+ #if BUILDFLAG(IS_ANDROID)
+ size_t GetMemoryUsage(v8::Isolate* isolate) {
+   size_t usage =
+@@ -84,6 +177,13 @@ void V8GCForContextDispose::NotifyContextDisposed(
+ 
+     force_page_navigation_gc_ = false;
+   }
++#elif defined(VENETIUM_SYMBIAN)
++  if (is_main_frame) {
++    ThreadScheduler::Current()->V8TaskRunner()->PostNonNestableDelayedTask(
++        FROM_HERE,
++        BindOnce(&CollectPageLeft, Unretained(isolate), ++g_pages_left, 0u),
++        base::Milliseconds(LetGo()[0]));
++  }
+ #elif BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
+   // One process has every page here, on a device of 512 MB or 1 GB: the page
+   // left goes at once, before the next one needs its memory. (V8 would get to
+diff --git a/third_party/blink/renderer/core/animation/document_timeline.cc b/third_party/blink/renderer/core/animation/document_timeline.cc
+index 353d7bb0..9ecc5084 100644
+--- a/third_party/blink/renderer/core/animation/document_timeline.cc
++++ b/third_party/blink/renderer/core/animation/document_timeline.cc
+@@ -45,7 +45,7 @@
+ #include "third_party/blink/renderer/core/loader/document_loader.h"
+ #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/old_processor.h"
+ #include "base/ios/ornament_share.h"
+ #endif
+@@ -54,7 +54,7 @@ namespace blink {
+ 
+ namespace {
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ bool IsEndless(const Animation& animation) {
+   return animation.effect() && !animation.pending() &&
+          !animation.CompositorPending() &&
+@@ -146,7 +146,7 @@ void DocumentTimeline::ScheduleNextService() {
+   DCHECK_EQ(outdated_animation_count_, 0U);
+ 
+   std::optional<AnimationTimeDelta> time_to_next_effect;
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   // When the first animation is due that is not an ornament going on frame by
+   // frame.
+   double next_other_delay = std::numeric_limits<double>::infinity();
+@@ -157,7 +157,7 @@ void DocumentTimeline::ScheduleNextService() {
+     if (!time_to_effect_change)
+       continue;
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+     if (const double delay = time_to_effect_change.value().InSecondsF();
+         delay < next_other_delay && (delay > 0 || !IsEndless(*animation))) {
+       next_other_delay = delay;
+@@ -173,7 +173,7 @@ void DocumentTimeline::ScheduleNextService() {
+     return;
+   double next_effect_delay = time_to_next_effect.value().InSecondsF();
+   if (next_effect_delay < kMinimumDelay) {
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+     // The next frame would be for ornaments alone. (Other frames of the page
+     // take them along.)
+     base::TimeDelta pause = base::ios::OrnamentPauseOnPageThread();
+diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink/renderer/core/dom/document.cc
+index 47edc0ec..f21f1548 100644
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -2552,7 +2552,8 @@ void Document::UpdateStyleAndLayoutTree() {
+ }
+ 
+ void Document::UpdateStyleAndLayoutTree(LayoutUpgrade& upgrade) {
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   base::ios::TaskShares::Scope share(base::ios::TaskShares::kDrawing);
+ #endif
+   DCHECK(IsMainThread());
+@@ -3062,7 +3063,8 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
+     return;
+   }
+   TRACE_EVENT("blink", "Document::UpdateStyleAndLayout");
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   base::ios::TaskShares::Scope share(base::ios::TaskShares::kDrawing);
+ #endif
+   LocalFrameView* frame_view = View();
+diff --git a/third_party/blink/renderer/core/frame/local_frame_view.cc b/third_party/blink/renderer/core/frame/local_frame_view.cc
+index 67851641..0ac4ffc4 100644
+--- a/third_party/blink/renderer/core/frame/local_frame_view.cc
++++ b/third_party/blink/renderer/core/frame/local_frame_view.cc
+@@ -2268,7 +2268,8 @@ bool LocalFrameView::UpdateLifecyclePhases(
+     return false;
+   }
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   base::ios::TaskShares::Scope share(base::ios::TaskShares::kDrawing);
+ #endif
+ 
+diff --git a/third_party/blink/renderer/core/svg/animation/smil_time_container.cc b/third_party/blink/renderer/core/svg/animation/smil_time_container.cc
+index 0ac6a100..1036fe68 100644
+--- a/third_party/blink/renderer/core/svg/animation/smil_time_container.cc
++++ b/third_party/blink/renderer/core/svg/animation/smil_time_container.cc
+@@ -45,7 +45,7 @@
+ #include "third_party/blink/renderer/core/svg/svg_svg_element.h"
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/old_processor.h"
+ #include "base/ios/ornament_share.h"
+ #endif
+@@ -391,7 +391,7 @@ void SMILTimeContainer::ScheduleAnimationFrame(base::TimeDelta delay_time,
+   const base::TimeDelta kLocalMinimumDelay =
+       base::Seconds(DocumentTimeline::kMinimumDelay);
+   if (delay_time < kLocalMinimumDelay) {
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+     // (SVG's own animations are most often a spinner's.)
+     if (base::TimeDelta pause = base::ios::OrnamentPauseOnPageThread();
+         !pause.is_zero()) {
+diff --git a/third_party/blink/renderer/core/svg/graphics/svg_image.cc b/third_party/blink/renderer/core/svg/graphics/svg_image.cc
+index 586afd60..82a44040 100644
+--- a/third_party/blink/renderer/core/svg/graphics/svg_image.cc
++++ b/third_party/blink/renderer/core/svg/graphics/svg_image.cc
+@@ -81,7 +81,8 @@ namespace {
+ 
+ // Lets the documents of images go that do not change, see svg_image.h.
+ BASE_FEATURE(kSvgImagesRest,
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT
+diff --git a/third_party/blink/renderer/modules/modules_initializer.cc b/third_party/blink/renderer/modules/modules_initializer.cc
+index abdb134e..85286dee 100644
+--- a/third_party/blink/renderer/modules/modules_initializer.cc
++++ b/third_party/blink/renderer/modules/modules_initializer.cc
+@@ -110,7 +110,7 @@
+ #include "third_party/webrtc_overrides/init_webrtc.h"
+ #include "ui/accessibility/accessibility_features.h"
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/left_out.h"
+ #endif
+ 
+@@ -327,7 +327,7 @@ void ModulesInitializer::OnClearWindowObjectInMainWorld(
+ 
+   // TODO(nhiroki): Figure out why ServiceWorkerContainer needs to be eagerly
+   // initialized.
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   const bool without_service_workers = base::ios::LeaveOutServiceWorkers();
+ #else
+   const bool without_service_workers = false;
+diff --git a/third_party/blink/renderer/platform/bindings/parkable_string.cc b/third_party/blink/renderer/platform/bindings/parkable_string.cc
+index ea5dcf53..ce069677 100644
+--- a/third_party/blink/renderer/platform/bindings/parkable_string.cc
++++ b/third_party/blink/renderer/platform/bindings/parkable_string.cc
+@@ -674,7 +674,8 @@ void ParkableStringImpl::Unpark() {
+ 
+ String ParkableStringImpl::UnparkInternal() {
+   DCHECK(is_parked_no_lock() || is_on_disk_no_lock());
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   std::optional<base::ios::TaskShares::Scope> share;
+   if (IsMainThread()) {
+     share.emplace(base::ios::TaskShares::kUnpacking);
+diff --git a/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc b/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc
+index 944d5c2e..6638e94f 100644
+--- a/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc
++++ b/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc
+@@ -562,7 +562,8 @@ bool ParkableStringManager::IsPaused() const {
+     return false;
+   }
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // One process shows every page here, and it goes to the background when iOS
+   // is about to suspend it: the megabytes of a page's scripts would stay in
+   // memory for as long as it is open, on devices of 256 MB to 1 GB.
+diff --git a/third_party/blink/renderer/platform/bindings/v8_object_constructor.cc b/third_party/blink/renderer/platform/bindings/v8_object_constructor.cc
+index 9a2454b5..c00d56e2 100644
+--- a/third_party/blink/renderer/platform/bindings/v8_object_constructor.cc
++++ b/third_party/blink/renderer/platform/bindings/v8_object_constructor.cc
+@@ -36,7 +36,7 @@
+ #include "third_party/blink/renderer/platform/bindings/v8_throw_exception.h"
+ #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/left_out.h"
+ #endif
+ 
+@@ -109,7 +109,7 @@ v8::Local<v8::Function> V8ObjectConstructor::CreateInterfaceObject(
+     type->InstallConditionalFeatures(context, world, v8::Local<v8::Object>(),
+                                      prototype_object, interface_object,
+                                      interface_template);
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+     // Pages ask for `"serviceWorker" in navigator`.
+     if (base::ios::LeaveOutServiceWorkers() &&
+         std::string_view(type->interface_name) == "Navigator") {
+diff --git a/third_party/blink/renderer/platform/fonts/font_global_context.cc b/third_party/blink/renderer/platform/fonts/font_global_context.cc
+index 9b462723..0e4ab946 100644
+--- a/third_party/blink/renderer/platform/fonts/font_global_context.cc
++++ b/third_party/blink/renderer/platform/fonts/font_global_context.cc
+@@ -64,7 +64,8 @@ void FontGlobalContext::Init() {
+ void FontGlobalContext::OnUpdateMemoryLimit() {}
+ 
+ void FontGlobalContext::OnReleaseMemory() {
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // To invalidate the font cache is to have every page make its styles and its
+   // layout anew: a second and more of an old processor's time, for new objects
+   // that take memory before the old ones give theirs back. Memory is low there
+diff --git a/third_party/blink/renderer/platform/graphics/filters/fe_turbulence.cc b/third_party/blink/renderer/platform/graphics/filters/fe_turbulence.cc
+index 402c7683..d35d9487 100644
+--- a/third_party/blink/renderer/platform/graphics/filters/fe_turbulence.cc
++++ b/third_party/blink/renderer/platform/graphics/filters/fe_turbulence.cc
+@@ -34,7 +34,8 @@
+ #include "third_party/blink/renderer/platform/graphics/filters/filter.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_builder_stream.h"
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+ #include "base/ios/old_processor.h"
+ #endif
+ 
+@@ -136,7 +137,8 @@ bool NoiseIsPlain() {
+     if (!asked.empty()) {
+       return asked == "0";
+     }
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+     return base::ios::GetOldProcessor() != base::ios::OldProcessor::kNone;
+ #else
+     return false;
+diff --git a/third_party/blink/renderer/platform/graphics/parkable_image_manager.cc b/third_party/blink/renderer/platform/graphics/parkable_image_manager.cc
+index bfd791a2..e8872d6d 100644
+--- a/third_party/blink/renderer/platform/graphics/parkable_image_manager.cc
++++ b/third_party/blink/renderer/platform/graphics/parkable_image_manager.cc
+@@ -16,7 +16,7 @@
+ #include "third_party/blink/renderer/platform/scheduler/public/main_thread.h"
+ #include "third_party/blink/renderer/platform/wtf/wtf.h"
+ 
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+ #include "base/ios/device_memory.h"
+ #endif
+ 
+@@ -27,7 +27,8 @@ namespace {
+ // Where the images in memory are many, those that wait to be drawn are parked
+ // after kShortParkingDelay.
+ BASE_FEATURE(kParkWaitingImagesSooner,
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT
+@@ -47,7 +48,7 @@ size_t MostWaitingImages() {
+       return SIZE_MAX;
+     }
+     int kb = kWaitingImagesAboveKB.Get();
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+     if (kb <= 0) {
+       kb = base::ios::DeviceMemoryMB() * 1024 / 128;
+     }
+diff --git a/third_party/blink/renderer/platform/heap/thread_state.cc b/third_party/blink/renderer/platform/heap/thread_state.cc
+index ea95cfb4..ebcb5aff 100644
+--- a/third_party/blink/renderer/platform/heap/thread_state.cc
++++ b/third_party/blink/renderer/platform/heap/thread_state.cc
+@@ -341,7 +341,8 @@ void ThreadState::GcPrologue(v8::Isolate* isolate,
+   auto* thread_state = ThreadState::Current();
+   CHECK_EQ(thread_state->isolate_, isolate);
+   thread_state->gc_callback_depth_++;
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   if (thread_state->IsMainThread()) {
+     base::ios::TaskShares::Get().Begin(base::ios::TaskShares::kCollecting);
+   }
+@@ -381,7 +382,8 @@ void ThreadState::GcEpilogue(v8::Isolate* isolate,
+   auto* thread_state = ThreadState::Current();
+   CHECK_EQ(thread_state->isolate_, isolate);
+   thread_state->gc_callback_depth_--;
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   if (thread_state->IsMainThread()) {
+     base::ios::TaskShares::Get().End();
+   }
+diff --git a/third_party/blink/renderer/platform/scheduler/main_thread/main_thread_scheduler_impl.cc b/third_party/blink/renderer/platform/scheduler/main_thread/main_thread_scheduler_impl.cc
+index 2d755e1e..0d27b2a5 100644
+--- a/third_party/blink/renderer/platform/scheduler/main_thread/main_thread_scheduler_impl.cc
++++ b/third_party/blink/renderer/platform/scheduler/main_thread/main_thread_scheduler_impl.cc
+@@ -110,7 +110,8 @@ constexpr base::TimeDelta kPrioritizeLoadingFor = base::Seconds(10);
+ base::TimeTicks g_no_rest_until;
+ base::TimeTicks g_prioritize_loading_until;
+ BASE_FEATURE(kRestAfterLongFrames,
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT
+@@ -125,7 +126,8 @@ BASE_FEATURE(kRestAfterLongFrames,
+ // (And 32-bit iOS, whose processors have two cores, or one.)
+ // TODO(crbug.com/503682317): Evaluate on desktop as well.
+ BASE_FEATURE(kLowerPriorityForCompositorGestures,
+-#if BUILDFLAG(IS_ANDROID) || (BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS))
++#if BUILDFLAG(IS_ANDROID) || defined(VENETIUM_SYMBIAN) || \
++    (BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS))
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT
+@@ -1647,7 +1649,8 @@ void MainThreadSchedulerImpl::UpdatePolicyLocked(UpdateType update_type) {
+   new_policy.should_prioritize_ipc_tasks =
+       num_pending_urgent_ipc_messages_.load(std::memory_order_relaxed) > 0;
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   new_policy.should_prioritize_loading = now < g_prioritize_loading_until;
+ #endif
+ 
+@@ -2623,7 +2626,8 @@ void MainThreadSchedulerImpl::OnTaskCompleted(
+          main_thread_only().running_queues.top().get() == queue.get());
+   if (task_timing->has_wall_time() && queue && queue->GetFrameScheduler())
+     queue->GetFrameScheduler()->AddTaskTime(task_timing->wall_duration());
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // Venetium for iOS: for a log sent from a device, on which a page did not
+   // answer for a while: what its thread was busy with.
+   base::ios::TaskShares& shares = base::ios::TaskShares::Get();
+@@ -2866,7 +2870,8 @@ void MainThreadSchedulerImpl::MaybeUpdatePolicyOnTaskCompleted(
+     needs_policy_update = true;
+   }
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // Venetium for iOS: what the network brings after a tap or a key is what the
+   // user waits for (FrameSchedulerImpl::ComputePriority).
+   if (main_thread_only().is_current_task_discrete_input) {
+diff --git a/third_party/blink/renderer/platform/widget/compositing/layer_tree_settings.cc b/third_party/blink/renderer/platform/widget/compositing/layer_tree_settings.cc
+index f1a641f3..d15ca7ca 100644
+--- a/third_party/blink/renderer/platform/widget/compositing/layer_tree_settings.cc
++++ b/third_party/blink/renderer/platform/widget/compositing/layer_tree_settings.cc
+@@ -249,7 +249,8 @@ cc::LayerTreeSettings GenerateLayerTreeSettings(
+   // Re-rasterization of checker-imaged content with software raster can be too
+   // costly on Android.
+   settings.only_checker_images_with_gpu_raster = true;
+-#elif BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#elif (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // As on Android: an iPad 2 decodes some 10 megapixels a second.
+   settings.min_image_bytes_to_checker = 512 * 1024;  // 512kB
+ #endif
+@@ -479,7 +480,8 @@ cc::LayerTreeSettings GenerateLayerTreeSettings(
+ #else   // BUILDFLAG(IS_ANDROID)
+   const bool use_synchronous_compositor = false;
+   const bool using_low_memory_policy = base::SysInfo::IsLowEndDevice();
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   if (using_low_memory_policy) {
+     // As on a low-end Android device: a third of the tiles' memory is for what
+     // is on the screen only, not for what may be scrolled to.
+diff --git a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+index fd799c17..f90b4de8 100644
+--- a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
++++ b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+@@ -1611,7 +1611,8 @@ InputHandlerProxy::EventDisposition InputHandlerProxy::HandleTouchMove(
+                touch_result_.has_value() ? touch_result_.value() : -1,
+                "is_start_or_first",
+                touch_event.touch_start_or_first_touch_move);
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // (A finger's move is the scrollbars' business while one of them is dragged.
+   // Else it is the page's layers gone through, at each move of a scroll, for
+   // what a mouse does over a scrollbar.)
+diff --git a/third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc b/third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc
+index bcac525e..e262bdbd 100644
+--- a/third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc
++++ b/third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc
+@@ -92,7 +92,8 @@ base::TimeDelta MostWaitOfTouch() {
+             &milliseconds)) {
+       return base::Milliseconds(milliseconds);
+     }
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+     return base::Milliseconds(200);
+ #else
+     return base::TimeDelta();
+@@ -789,7 +790,8 @@ void MainThreadEventQueue::UnblockTouchesOfBusyPage(
+   GetCompositorThreadOnly().last_touch_start_forced_nonblocking_due_to_fling =
+       true;
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   LOG(WARNING) << "vi: a touch goes on without the page, whose thread is busy"
+                << (at_last ? " with it" : "");
+ #endif
+diff --git a/third_party/blink/renderer/platform/widget/input/widget_base_input_handler.cc b/third_party/blink/renderer/platform/widget/input/widget_base_input_handler.cc
+index 1705d8d1..6ff92e37 100644
+--- a/third_party/blink/renderer/platform/widget/input/widget_base_input_handler.cc
++++ b/third_party/blink/renderer/platform/widget/input/widget_base_input_handler.cc
+@@ -305,7 +305,8 @@ void WidgetBaseInputHandler::HandleInputEvent(
+       weak_ptr_factory_.GetWeakPtr();
+   HandlingState handling_state(weak_self, IsTouchStartOrMove(input_event));
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // Venetium for iOS: for a log sent from a device: a touch that the page got
+   // late, as its thread was busy.
+   if (input_event.GetType() == WebInputEvent::Type::kTouchStart ||
+diff --git a/third_party/blink/renderer/platform/widget/input/widget_input_handler_manager.cc b/third_party/blink/renderer/platform/widget/input/widget_input_handler_manager.cc
+index 03f0fd83..e5bcc294 100644
+--- a/third_party/blink/renderer/platform/widget/input/widget_input_handler_manager.cc
++++ b/third_party/blink/renderer/platform/widget/input/widget_input_handler_manager.cc
+@@ -1073,7 +1073,8 @@ void WidgetInputHandlerManager::DidHandleInputEventSentToCompositor(
+         &WidgetInputHandlerManager::FindScrollTargetReply, this,
+         std::move(event), std::move(metrics), std::move(callback));
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+     // A page's thread that is busy for seconds, as on these devices, must not
+     // hold the page under the finger for as long. What answers first is taken,
+     // the page or, after a moment, the compositor's own guess: it may be wrong
+diff --git a/third_party/blink/common/features.cc b/third_party/blink/common/features.cc
+index 5e2aa1f7..8e71d8e5 100644
+--- a/third_party/blink/common/features.cc
++++ b/third_party/blink/common/features.cc
+@@ -753,8 +753,9 @@ BASE_FEATURE_PARAM(int,
+                    &kExpandCompositedCullRect,
+                    "pixels",
+ #if defined(VENETIUM_SYMBIAN)
+-                   // (Three of a phone's screens.)
+-                   1000
++                   // (Four swipes on a page that is busy for ten seconds: with 1000 they ended
++                   // in the void.)
++                   3000
+ #elif BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_FUCHSIA) || BUILDFLAG(IS_IOS)
+                    2000
+ #else
+diff --git a/cc/trees/layer_tree_host_impl.cc b/cc/trees/layer_tree_host_impl.cc
+index de69df11..180b795b 100644
+--- a/cc/trees/layer_tree_host_impl.cc
++++ b/cc/trees/layer_tree_host_impl.cc
+@@ -2615,6 +2615,17 @@ RenderFrameMetadata LayerTreeHostImpl::MakeRenderFrameMetadata(
+       browser_controls_offset_manager_->TopControlsHeight();
+   metadata.top_controls_shown_ratio =
+       browser_controls_offset_manager_->TopControlsShownRatio();
++#if defined(VENETIUM_SYMBIAN)
++  // (A toolbar at the bottom that slides says so here too: there is never one at
++  // the top beside it. A field of its own would be one of a header that half of
++  // Blink reads.)
++  if (!metadata.top_controls_height) {
++    metadata.top_controls_height =
++        browser_controls_offset_manager_->BottomControlsHeight();
++    metadata.top_controls_shown_ratio =
++        browser_controls_offset_manager_->BottomControlsShownRatio();
++  }
++#endif
+ #if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
+   metadata.bottom_controls_height =
+       browser_controls_offset_manager_->BottomControlsHeight();
+@@ -2674,7 +2685,14 @@ RenderFrameMetadata LayerTreeHostImpl::MakeRenderFrameMetadata(
+     }
+ 
+     allocate_new_local_surface_id =
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
++#if defined(VENETIUM_SYMBIAN)
++        // (The toolbar is no part of the page's frame: a surface for each step of
++        // its sliding is more work than the step.)
++        last_draw_render_frame_metadata_->top_controls_height !=
++            metadata.top_controls_height ||
++        last_draw_render_frame_metadata_->tracked_element_rects !=
++            metadata.tracked_element_rects;
++#elif !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
+         last_draw_render_frame_metadata_->top_controls_height !=
+             metadata.top_controls_height ||
+         last_draw_render_frame_metadata_->top_controls_shown_ratio !=

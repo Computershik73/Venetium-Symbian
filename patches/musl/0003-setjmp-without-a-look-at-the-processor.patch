@@ -1,0 +1,106 @@
+diff -urN a/src/setjmp/arm/longjmp.S b/src/setjmp/arm/longjmp.S
+--- a/src/setjmp/arm/longjmp.S	2026-12-29 12:25:52.125263292 +0400
++++ b/src/setjmp/arm/longjmp.S	2026-12-29 12:25:52.134069491 +0400
+@@ -1,4 +1,5 @@
+ .syntax unified
++.fpu vfpv2
+ .global _longjmp
+ .global longjmp
+ .type _longjmp,%function
+@@ -11,40 +12,5 @@
+ 	ldmia ip!, {v1,v2,v3,v4,v5,v6,sl,fp}
+ 	ldmia ip!, {r2,lr}
+ 	mov sp,r2
+-
+-	adr r1,1f
+-	ldr r2,1f
+-	ldr r1,[r1,r2]
+-
+-#if __ARM_ARCH < 8
+-	tst r1,#0x260
+-	beq 3f
+-	// HWCAP_ARM_FPA
+-	tst r1,#0x20
+-	beq 2f
+-	ldc p2, cr4, [ip], #48
+-#endif
+-2:	tst r1,#0x40
+-	beq 2f
+-	.fpu vfp
+-	vldmia ip!, {d8-d15}
+-	.fpu softvfp
+-	.eabi_attribute 10, 0
+-	.eabi_attribute 27, 0
+-#if __ARM_ARCH < 8
+-	// HWCAP_ARM_IWMMXT
+-2:	tst r1,#0x200
+-	beq 3f
+-	ldcl p1, cr10, [ip], #8
+-	ldcl p1, cr11, [ip], #8
+-	ldcl p1, cr12, [ip], #8
+-	ldcl p1, cr13, [ip], #8
+-	ldcl p1, cr14, [ip], #8
+-	ldcl p1, cr15, [ip], #8
+-#endif
+-2:
+-3:	bx lr
+-
+-.hidden __hwcap
+-.align 2
+-1:	.word __hwcap-1b
++	vldmia ip!,{d8-d15}
++	bx lr
+diff -urN a/src/setjmp/arm/setjmp.S b/src/setjmp/arm/setjmp.S
+--- a/src/setjmp/arm/setjmp.S	2026-12-29 12:25:52.125489146 +0400
++++ b/src/setjmp/arm/setjmp.S	2026-12-29 12:25:52.130069491 +0400
+@@ -1,4 +1,7 @@
++/* venetium-symbian: every processor here has VFP's d8 to d15 to keep, and
++ * nothing finds data from where code is. */
+ .syntax unified
++.fpu vfpv2
+ .global __setjmp
+ .global _setjmp
+ .global setjmp
+@@ -13,40 +16,5 @@
+ 	mov r2,sp
+ 	stmia ip!,{r2,lr}
+ 	mov r0,#0
+-
+-	adr r1,1f
+-	ldr r2,1f
+-	ldr r1,[r1,r2]
+-
+-#if __ARM_ARCH < 8
+-	tst r1,#0x260
+-	beq 3f
+-	// HWCAP_ARM_FPA
+-	tst r1,#0x20
+-	beq 2f
+-	stc p2, cr4, [ip], #48
+-#endif
+-2:	tst r1,#0x40
+-	beq 2f
+-	.fpu vfp
+-	vstmia ip!, {d8-d15}
+-	.fpu softvfp
+-	.eabi_attribute 10, 0
+-	.eabi_attribute 27, 0
+-#if __ARM_ARCH < 8
+-	// HWCAP_ARM_IWMMXT
+-2:	tst r1,#0x200
+-	beq 3f
+-	stcl p1, cr10, [ip], #8
+-	stcl p1, cr11, [ip], #8
+-	stcl p1, cr12, [ip], #8
+-	stcl p1, cr13, [ip], #8
+-	stcl p1, cr14, [ip], #8
+-	stcl p1, cr15, [ip], #8
+-#endif
+-2:
+-3:	bx lr
+-
+-.hidden __hwcap
+-.align 2
+-1:	.word __hwcap-1b
++	vstmia ip!,{d8-d15}
++	bx lr

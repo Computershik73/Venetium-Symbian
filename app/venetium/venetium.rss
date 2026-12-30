@@ -1,0 +1,20 @@
+// Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
+NAME VENE
+#include <appinfo.rh>
+#include <eikon.rh>
+#include <avkon.rh>
+#include <avkon.rsg>
+#include <avkon.hrh>
+
+RESOURCE RSS_SIGNATURE { }
+RESOURCE TBUF r_default_document_name { buf = ""; }
+RESOURCE EIK_APP_INFO { cba = R_AVKON_SOFTKEYS_EMPTY; }
+
+#define QUERY(name_, prompt_, type_, control_) \
+RESOURCE DIALOG name_ { flags = EGeneralQueryFlags; buttons = R_AVKON_SOFTKEYS_OK_CANCEL; items = { DLG_LINE { \
+    type = EAknCtQuery; id = EGeneralQuery; control = AVKON_DATA_QUERY { layout = type_; label = prompt_; control = control_; }; } }; }
+
+// (No words: they would be of one language only.)
+QUERY(r_venetium_password_query, <0x2022><0x2022><0x2022><0x2022>, ECodeLayout, SECRETED { num_letters = 64; })
+
+RESOURCE LOCALISABLE_APP_INFO r_venetium_info { short_caption = "Venetium"; caption_and_icon = CAPTION_AND_ICON_INFO { caption = "Venetium"; number_of_icons = 1; icon_file = "\\resource\\apps\\venetium.mif"; }; }

@@ -1,0 +1,633 @@
+diff --git a/base/debug/stack_trace.cc b/base/debug/stack_trace.cc
+index a04333b1..94eb6673 100644
+--- a/base/debug/stack_trace.cc
++++ b/base/debug/stack_trace.cc
+@@ -293,7 +293,7 @@ bool StackTrace::WillSymbolizeToStreamForTesting() {
+   // Symbols are not expected to be reliable when gn args specifies
+   // symbol_level=0.
+   return false;
+-#elif defined(__UCLIBC__) || defined(_AIX)
++#elif defined(__UCLIBC__) || defined(_AIX) || defined(VENETIUM_SYMBIAN)
+   // StackTrace::OutputToStream() is not implemented under uclibc, nor AIX.
+   // See https://crbug.com/706728
+   return false;
+@@ -369,7 +369,7 @@ std::string StackTrace::ToString() const {
+ 
+ std::string StackTrace::ToStringWithPrefix(cstring_view prefix_string) const {
+   std::stringstream stream;
+-#if !defined(__UCLIBC__) && !defined(_AIX)
++#if !defined(__UCLIBC__) && !defined(_AIX) && !defined(VENETIUM_SYMBIAN)
+   OutputToStreamWithPrefix(&stream, prefix_string);
+ #endif
+   return std::move(stream).str();
+@@ -393,7 +393,7 @@ bool StackTrace::ShouldSuppressOutput() {
+ }
+ 
+ std::ostream& operator<<(std::ostream& os, const StackTrace& s) {
+-#if !defined(__UCLIBC__) && !defined(_AIX)
++#if !defined(__UCLIBC__) && !defined(_AIX) && !defined(VENETIUM_SYMBIAN)
+   s.OutputToStream(&os);
+ #else
+   os << "StackTrace::OutputToStream not implemented.";
+diff --git a/base/debug/stack_trace.h b/base/debug/stack_trace.h
+index 80c04058..1b490819 100644
+--- a/base/debug/stack_trace.h
++++ b/base/debug/stack_trace.h
+@@ -129,7 +129,7 @@ class BASE_EXPORT StackTrace {
+   // each output line.
+   void PrintWithPrefix(cstring_view prefix_string) const;
+ 
+-#if !defined(__UCLIBC__) && !defined(_AIX)
++#if !defined(__UCLIBC__) && !defined(_AIX) && !defined(VENETIUM_SYMBIAN)
+   // Resolves backtrace to symbols and write to stream.
+   void OutputToStream(std::ostream* os) const;
+   // Resolves backtrace to symbols and write to stream, with the provided
+@@ -156,7 +156,7 @@ class BASE_EXPORT StackTrace {
+                                      cstring_view message);
+ 
+   void PrintWithPrefixImpl(cstring_view prefix_string) const;
+-#if !defined(__UCLIBC__) && !defined(_AIX)
++#if !defined(__UCLIBC__) && !defined(_AIX) && !defined(VENETIUM_SYMBIAN)
+   void OutputToStreamWithPrefixImpl(std::ostream* os,
+                                     cstring_view prefix_string) const;
+ #endif
+diff --git a/base/i18n/icu_util.cc b/base/i18n/icu_util.cc
+index 6e6e1208..b514d96d 100644
+--- a/base/i18n/icu_util.cc
++++ b/base/i18n/icu_util.cc
+@@ -59,6 +59,10 @@
+ #include "third_party/icu/source/i18n/unicode/timezone.h"
+ #endif
+ 
++#if defined(VENETIUM_SYMBIAN)
++extern "C" __attribute__((weak)) const uint8_t vs_icu_data[];
++#endif
++
+ namespace base::i18n {
+ 
+ namespace {
+@@ -422,9 +426,19 @@ bool InitializeICU() {
+ #if (ICU_UTIL_DATA_IMPL == ICU_UTIL_DATA_STATIC)
+   // The ICU data is statically linked.
+ #elif (ICU_UTIL_DATA_IMPL == ICU_UTIL_DATA_FILE)
++#if defined(VENETIUM_SYMBIAN)
++  // Within the engine's image (venetium_symbian/shell/vs_data.S).
++  UErrorCode error = U_ZERO_ERROR;
++  udata_setCommonData(vs_icu_data, &error);
++  if (error != U_ZERO_ERROR) {
++    return false;
++  }
++  udata_setFileAccess(UDATA_ONLY_PACKAGES, &error);
++#else
+   if (!InitializeICUFromDataFile()) {
+     return false;
+   }
++#endif  // defined(VENETIUM_SYMBIAN)
+ #else
+ #error Unsupported ICU_UTIL_DATA_IMPL value
+ #endif  // (ICU_UTIL_DATA_IMPL == ICU_UTIL_DATA_STATIC)
+diff --git a/base/process/process_metrics_posix.cc b/base/process/process_metrics_posix.cc
+index 20520002..bbb95a97 100644
+--- a/base/process/process_metrics_posix.cc
++++ b/base/process/process_metrics_posix.cc
+@@ -112,6 +112,9 @@ void IncreaseFdLimitTo(unsigned int max_descriptors) {
+ namespace {
+ 
+ size_t GetMallocUsageMallinfo() {
++#if defined(VENETIUM_SYMBIAN)
++  return 0;  // (musl has no mallinfo(), and its malloc() is not used.)
++#else
+ #if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
+ #if __GLIBC_PREREQ(2, 33)
+ #define MALLINFO2_FOUND_IN_LIBC
+@@ -123,6 +126,7 @@ size_t GetMallocUsageMallinfo() {
+ #endif
+ #undef MALLINFO2_FOUND_IN_LIBC
+   return checked_cast<size_t>(minfo.hblkhd + minfo.arena);
++#endif  // defined(VENETIUM_SYMBIAN)
+ }
+ 
+ }  // namespace
+diff --git a/net/dns/public/scoped_res_state.cc b/net/dns/public/scoped_res_state.cc
+index 0a56a243..8de39432 100644
+--- a/net/dns/public/scoped_res_state.cc
++++ b/net/dns/public/scoped_res_state.cc
+@@ -21,7 +21,12 @@ ScopedResState::ScopedResState() {
+   res_init_result_ = res_init();
+ #else
+   UNSAFE_TODO(memset(&res_, 0, sizeof(res_)));
++#if defined(VENETIUM_SYMBIAN)
++  // (The phone's own resolver knows its servers; musl keeps no state.)
++  res_init_result_ = 0;
++#else
+   res_init_result_ = res_ninit(&res_);
++#endif
+ #endif  // BUILDFLAG(IS_OPENBSD) || BUILDFLAG(IS_FUCHSIA)
+ }
+ 
+@@ -31,7 +36,7 @@ ScopedResState::~ScopedResState() {
+   // Prefer res_ndestroy where available.
+ #if BUILDFLAG(IS_APPLE) || BUILDFLAG(IS_FREEBSD)
+   res_ndestroy(&res_);
+-#else
++#elif !defined(VENETIUM_SYMBIAN)
+   res_nclose(&res_);
+ #endif  // BUILDFLAG(IS_APPLE) || BUILDFLAG(IS_FREEBSD)
+ 
+diff --git a/base/debug/stack_trace.cc b/base/debug/stack_trace.cc
+index 94eb6673..aa064203 100644
+--- a/base/debug/stack_trace.cc
++++ b/base/debug/stack_trace.cc
+@@ -348,6 +348,7 @@ void StackTrace::PrintWithPrefix(cstring_view prefix_string) const {
+   PrintWithPrefixImpl(prefix_string);
+ }
+ 
++#if !defined(VENETIUM_SYMBIAN)
+ void StackTrace::OutputToStream(std::ostream* os) const {
+   OutputToStreamWithPrefix(os, {});
+ }
+@@ -362,6 +363,7 @@ void StackTrace::OutputToStreamWithPrefix(std::ostream* os,
+   }
+   OutputToStreamWithPrefixImpl(os, prefix_string);
+ }
++#endif  // !defined(VENETIUM_SYMBIAN)
+ 
+ std::string StackTrace::ToString() const {
+   return ToStringWithPrefix({});
+diff --git a/base/threading/platform_thread_linux_base.cc b/base/threading/platform_thread_linux_base.cc
+index 649cb66c..7175d7a4 100644
+--- a/base/threading/platform_thread_linux_base.cc
++++ b/base/threading/platform_thread_linux_base.cc
+@@ -9,6 +9,12 @@
+ namespace base {
+ 
+ size_t GetDefaultThreadStackSize(const pthread_attr_t& attributes) {
++#if defined(VENETIUM_SYMBIAN)
++  // A stack on Symbian is memory from its start, all of it, and there are some
++  // thirty threads. Those that run pages' scripts get more where they are
++  // made.
++  return 160 * 1024;
++#else
+ #ifdef THREAD_SANITIZER
+   // ThreadSanitizer bloats the stack heavily. Evidence has been that the
+   // default stack size isn't enough for some browser tests.
+@@ -22,6 +28,7 @@ size_t GetDefaultThreadStackSize(const pthread_attr_t& attributes) {
+   // for comparison glibc stacks are generally around 8MB.
+   return 2 * (1 << 20);
+ #endif
++#endif  // defined(VENETIUM_SYMBIAN)
+ }
+ 
+ void InitThreading() {}
+diff --git a/base/BUILD.gn b/base/BUILD.gn
+index 754c485e..6da9ed48 100644
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -17,6 +17,7 @@
+ # a bit easier to see which files apply in which cases rather than having a
+ # huge sequence of random-looking conditionals.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//base/allocator/allocator.gni")
+ import("//base/allocator/partition_allocator/partition_alloc.gni")
+ import("//base/debug/debug.gni")
+diff --git a/base/files/scoped_file_linux.cc b/base/files/scoped_file_linux.cc
+index f911af6b..4a4eb577 100644
+--- a/base/files/scoped_file_linux.cc
++++ b/base/files/scoped_file_linux.cc
+@@ -82,7 +82,9 @@ bool IsFDOwned(int fd) {
+ 
+ }  // namespace base
+ 
+-#if !defined(COMPONENT_BUILD)
++// (Venetium for Symbian: one image with its C library in it, where nothing can be
++// looked up by name; close() is the library's.)
++#if !defined(COMPONENT_BUILD) && !defined(VENETIUM_SYMBIAN)
+ using LibcCloseFuncPtr = int (*)(int);
+ 
+ // Load the libc close symbol to forward to from the close wrapper.
+@@ -113,4 +115,4 @@ __attribute__((visibility("default"), noinline)) int close(int fd) {
+ }
+ 
+ }       // extern "C"
+-#endif  // !defined(COMPONENT_BUILD)
++#endif  // !defined(COMPONENT_BUILD) && !defined(VENETIUM_SYMBIAN)
+diff --git a/base/memory/platform_shared_memory_region_posix.cc b/base/memory/platform_shared_memory_region_posix.cc
+index 529ac852..914f6619 100644
+--- a/base/memory/platform_shared_memory_region_posix.cc
++++ b/base/memory/platform_shared_memory_region_posix.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <fcntl.h>
+ #include <sys/mman.h>
++#include <unistd.h>
+ 
+ #include <optional>
+ 
+@@ -48,6 +49,10 @@ std::optional<FDAccessModeError> CheckFDAccessMode(int fd, int expected_mode) {
+     return FDAccessModeError::kFcntlFailed;
+   }
+ 
++#if defined(VENETIUM_SYMBIAN)
++  // (One process, and a memfd whose second descriptor is a copy of the first.)
++  return std::nullopt;
++#endif
+   int mode = fd_status & O_ACCMODE;
+   if (mode != expected_mode) {
+     return FDAccessModeError::kMismatch;
+@@ -187,6 +192,26 @@ PlatformSharedMemoryRegion PlatformSharedMemoryRegion::Create(Mode mode,
+   CHECK_NE(mode, Mode::kReadOnly) << "Creating a region in read-only mode will "
+                                      "lead to this region being non-modifiable";
+ 
++#if defined(VENETIUM_SYMBIAN)
++  // Files cannot be mapped to be shared there: what can is a memfd.
++  ScopedFD memory(memfd_create("shared", MFD_CLOEXEC));
++  if (!memory.is_valid() ||
++      HANDLE_EINTR(ftruncate(memory.get(), static_cast<off_t>(size))) != 0) {
++    PLOG(ERROR) << "No shared memory of " << size << " bytes";
++    return {};
++  }
++  ScopedFD memory_to_read;
++  if (mode == Mode::kWritable) {
++    memory_to_read.reset(dup(memory.get()));
++    if (!memory_to_read.is_valid()) {
++      return {};
++    }
++  }
++  return PlatformSharedMemoryRegion(
++      {std::move(memory), std::move(memory_to_read)}, mode, size,
++      UnguessableToken::Create());
++#endif
++
+   // This function theoretically can block on the disk, but realistically
+   // the temporary files we create will just go into the buffer cache
+   // and be deleted before they ever make it out to disk.
+diff --git a/base/memory/protected_memory_posix.cc b/base/memory/protected_memory_posix.cc
+index 9e84b31e..6eeb96bb 100644
+--- a/base/memory/protected_memory_posix.cc
++++ b/base/memory/protected_memory_posix.cc
+@@ -36,6 +36,10 @@ bool SetMemory(void* start, void* end, int prot) {
+ namespace internal {
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_ANDROID)
+ void CheckMemoryReadOnly(const void* ptr) {
++#if defined(VENETIUM_SYMBIAN)
++  // The image's data is one chunk of memory there: no page of it can be locked.
++  return;
++#endif
+   const uintptr_t page_start =
+       bits::AlignDown(reinterpret_cast<uintptr_t>(ptr), GetPageSize());
+ 
+diff --git a/base/memory/shared_memory_mapper.cc b/base/memory/shared_memory_mapper.cc
+index 849ef8e2..39d12edc 100644
+--- a/base/memory/shared_memory_mapper.cc
++++ b/base/memory/shared_memory_mapper.cc
+@@ -8,7 +8,9 @@
+ #include "build/build_config.h"
+ 
+ // Venetium: on 32-bit iOS, and on 32-bit Linux for the tests.
+-#if defined(ARCH_CPU_32_BITS) && (BUILDFLAG(IS_IOS) || BUILDFLAG(IS_LINUX))
++// (Not for Symbian: there all mappings of a memfd are one already.)
++#if defined(ARCH_CPU_32_BITS) && (BUILDFLAG(IS_IOS) || BUILDFLAG(IS_LINUX)) && \
++    !defined(VENETIUM_SYMBIAN)
+ #define VI_ONE_MAPPING_FOR_ALL 1
+ 
+ #include <algorithm>
+diff --git a/mojo/core/channel_linux.cc b/mojo/core/channel_linux.cc
+index 1ba08c1d..2d75e24c 100644
+--- a/mojo/core/channel_linux.cc
++++ b/mojo/core/channel_linux.cc
+@@ -925,6 +925,11 @@ void ChannelLinux::OfferSharedMemUpgradeInternal() {
+ 
+ // static
+ bool ChannelLinux::KernelSupportsUpgradeRequirements() {
++#if defined(VENETIUM_SYMBIAN)
++  // (No memory to be sealed and shared with another process: there is none.)
++  return false;
++#endif
++
+   static bool supported = []() -> bool {
+     // See https://crbug.com/1192696 for more context, but some Android vendor
+     // kernels pre-3.17 would use higher undefined syscall numbers for private
+diff --git a/net/BUILD.gn b/net/BUILD.gn
+index cbac4f3c..e595630f 100644
+--- a/net/BUILD.gn
++++ b/net/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/venetium_symbian.gni")
+ import("//build/buildflag_header.gni")
+ import("//build/config/cast.gni")
+ import("//build/config/compiler/compiler.gni")
+@@ -1418,6 +1419,11 @@ component("net") {
+     ]
+   }
+ 
++  if (is_venetium_symbian) {
++    # (No NSS there, whose file of this kind Linux takes.)
++    sources += [ "cert/test_root_certs_builtin.cc" ]
++  }
++
+   if (is_mac) {
+     sources += [
+       "base/network_notification_thread_mac.cc",
+diff --git a/net/cert/internal/system_trust_store.cc b/net/cert/internal/system_trust_store.cc
+index c180cc73..1434628c 100644
+--- a/net/cert/internal/system_trust_store.cc
++++ b/net/cert/internal/system_trust_store.cc
+@@ -408,11 +408,13 @@ void InitializeTrustStoreAndroid() {}
+ 
+ #endif  // CHROME_ROOT_STORE_SUPPORTED
+ 
+-#elif BUILDFLAG(IS_IOS) && BUILDFLAG(CHROME_ROOT_STORE_SUPPORTED)
++#elif (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    BUILDFLAG(CHROME_ROOT_STORE_SUPPORTED)
+ 
+ // Venetium for iOS: the Chrome Root Store alone. iOS 5 to 8 know none of
+ // today's roots (iOS's verifier failed github.com's and Let's Encrypt's
+ // sites), and a user's own roots are left out, as with Chrome on ChromeOS.
++// (Venetium for Symbian the same: a phone's roots are of 2011.)
+ std::unique_ptr<SystemTrustStore> CreateSslSystemTrustStoreChromeRoot(
+     std::unique_ptr<TrustStoreChrome> chrome_root) {
+   return CreateChromeOnlySystemTrustStore(std::move(chrome_root));
+diff --git a/sandbox/linux/services/libc_interceptor.cc b/sandbox/linux/services/libc_interceptor.cc
+index 5809b549..2d927e43 100644
+--- a/sandbox/linux/services/libc_interceptor.cc
++++ b/sandbox/linux/services/libc_interceptor.cc
+@@ -94,6 +94,9 @@
+ // Used to call a |func| that's been declared with DLSYM_FUNC_DECL.
+ #define CALL_FUNC(func, ...) call_real_##func(__VA_ARGS__)
+ 
++// (Venetium for Symbian: no sandbox, and an image without dlsym(): the C
++// library's own functions stay.)
++#if !defined(VENETIUM_SYMBIAN)
+ // A wrapper that calls libc's getaddrinfo().
+ DLSYM_FUNC_DECL(int,
+                 getaddrinfo,
+@@ -103,6 +106,7 @@ DLSYM_FUNC_DECL(int,
+                 struct addrinfo** res) {
+   DLSYM_FUNC_BODY(getaddrinfo, EAI_SYSTEM, node, service, hints, res)
+ }
++#endif
+ 
+ namespace sandbox {
+ 
+@@ -245,6 +249,7 @@ bool HandleLocalTime(int fd,
+ 
+ }  // namespace
+ 
++#if !defined(VENETIUM_SYMBIAN)
+ typedef struct tm* (*LocaltimeFunction)(const time_t* timep);
+ typedef struct tm* (*LocaltimeRFunction)(const time_t* timep,
+                                          struct tm* result);
+@@ -390,6 +395,8 @@ __attribute__((__visibility__("default"))) struct tm* localtime64_r_override(
+   return res;
+ }
+ 
++#endif  // !defined(VENETIUM_SYMBIAN)
++
+ void SetAmZygoteOrRenderer(bool enable, int backchannel_fd) {
+   g_am_zygote_or_renderer = enable;
+   g_backchannel_fd = backchannel_fd;
+@@ -406,14 +413,17 @@ bool HandleInterceptedCall(int kind,
+ }
+ 
+ void InitLibcLocaltimeFunctions() {
++#if !defined(VENETIUM_SYMBIAN)
+   CHECK_EQ(0, pthread_once(&g_libc_localtime_funcs_guard,
+                            InitLibcLocaltimeFunctionsImpl));
++#endif
+ }
+ 
+ namespace {
+ std::atomic<bool> g_getaddrinfo_discouraged{false};
+ }  // namespace
+ 
++#if !defined(VENETIUM_SYMBIAN)
+ extern "C" {
+ __attribute__((visibility("default"), noinline)) int getaddrinfo(
+     const char* node,
+@@ -429,6 +439,7 @@ __attribute__((visibility("default"), noinline)) int getaddrinfo(
+   return CALL_FUNC(getaddrinfo, node, service, hints, res);
+ }
+ }
++#endif  // !defined(VENETIUM_SYMBIAN)
+ 
+ void DiscourageGetaddrinfo() {
+   g_getaddrinfo_discouraged = true;
+diff --git a/services/metrics/public/cpp/ukm_entry_builder_base.cc b/services/metrics/public/cpp/ukm_entry_builder_base.cc
+index 28d48420..53be7682 100644
+--- a/services/metrics/public/cpp/ukm_entry_builder_base.cc
++++ b/services/metrics/public/cpp/ukm_entry_builder_base.cc
+@@ -41,7 +41,7 @@ void UkmEntryBuilderBase::SetMetricInternal(uint64_t metric_hash,
+ }
+ 
+ void UkmEntryBuilderBase::Record(UkmRecorder* recorder) {
+-#if BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)
+   // Venetium: nobody collects these, but each was sent through the IO thread to
+   // the browser's to be told so.
+   recorder = nullptr;
+diff --git a/services/network/public/cpp/loading_params.cc b/services/network/public/cpp/loading_params.cc
+index 029e5c3d..f428275a 100644
+--- a/services/network/public/cpp/loading_params.cc
++++ b/services/network/public/cpp/loading_params.cc
+@@ -13,7 +13,10 @@ namespace network {
+ namespace {
+ 
+ // The default Mojo ring buffer size, used to send the content body.
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if defined(VENETIUM_SYMBIAN)
++// (A pipe takes all its memory at once there, and 80 of them are open.)
++constexpr uint32_t kDefaultDataPipeAllocationSize = 128 * 1024;
++#elif BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
+ // (Venetium: 80 of them at a time on a news site, with 1 MB in them in all.)
+ constexpr uint32_t kDefaultDataPipeAllocationSize = 256 * 1024;
+ #else
+diff --git a/mojo/public/cpp/bindings/direct_receiver.cc b/mojo/public/cpp/bindings/direct_receiver.cc
+index b2f5905e..383f2f22 100644
+--- a/mojo/public/cpp/bindings/direct_receiver.cc
++++ b/mojo/public/cpp/bindings/direct_receiver.cc
+@@ -364,6 +364,12 @@ void ThreadLocalNode::OnTransferredPortalAvailable() {
+ namespace mojo {
+ 
+ bool IsDirectReceiverSupported() {
++#if defined(VENETIUM_SYMBIAN)
++  // It spares a hop over the I/O thread between processes, with a node and a
++  // socket of its own for each thread. Here all is one process: without it the
++  // messages go from thread to thread and touch no socket.
++  return false;
++#endif
+   return core::IsMojoIpczEnabled();
+ }
+ 
+diff --git a/base/ios/device_memory.h b/base/ios/device_memory.h
+index 420062f6..a7dd3057 100644
+--- a/base/ios/device_memory.h
++++ b/base/ios/device_memory.h
+@@ -5,16 +5,31 @@
+ #ifndef BASE_IOS_DEVICE_MEMORY_H_
+ #define BASE_IOS_DEVICE_MEMORY_H_
+ 
+-#include <mach/mach.h>
+ #include <stddef.h>
+ #include <stdint.h>
++
++#if defined(VENETIUM_SYMBIAN)
++#include "base/system/sys_info.h"
++#else
++#include <mach/mach.h>
+ #include <sys/sysctl.h>
++#endif
+ 
+ // The device's memory as it is. SysInfo's figures are made up in low-end mode,
+ // which Venetium always runs in: 512 MB at most, of which is left what a device
+ // of 1 GB would have left.
+ namespace base::ios {
+ 
++#if defined(VENETIUM_SYMBIAN)
++inline int AvailableMemoryPercent() {
++  return static_cast<int>(SysInfo::AmountOfAvailablePhysicalMemory().InBytes() *
++                          100 / SysInfo::AmountOfTotalPhysicalMemory().InBytes());
++}
++inline int DeviceMemoryMB() {
++  return static_cast<int>(SysInfo::AmountOfTotalPhysicalMemory().InBytes() >>
++                          20);
++}
++#else
+ // What iOS has to give yet, the free pages and those it can drop, in percent
+ // of the memory: the count its memory warnings and its killing of apps go by.
+ // -1 if it does not say.
+@@ -59,6 +74,7 @@ inline bool HasManyAddresses() {
+   return has;
+ #endif
+ }
++#endif  // defined(VENETIUM_SYMBIAN)
+ 
+ }  // namespace base::ios
+ 
+diff --git a/base/ios/old_processor.h b/base/ios/old_processor.h
+index c8750bd8..e95e34e2 100644
+--- a/base/ios/old_processor.h
++++ b/base/ios/old_processor.h
+@@ -5,9 +5,14 @@
+ #ifndef BASE_IOS_OLD_PROCESSOR_H_
+ #define BASE_IOS_OLD_PROCESSOR_H_
+ 
+-#include <mach/machine.h>
+ #include <stddef.h>
++
++#include "build/build_config.h"
++
++#if !defined(VENETIUM_SYMBIAN)
++#include <mach/machine.h>
+ #include <sys/sysctl.h>
++#endif
+ 
+ #include "base/time/time.h"
+ 
+@@ -21,6 +26,12 @@ enum class OldProcessor {
+   kA6,    // Two of Apple's own: iPhone 5 and 5c, iPad 4.
+ };
+ 
++#if defined(VENETIUM_SYMBIAN)
++// (Venetium for Symbian: an ARM11 is slower than any of them, and alone.)
++inline OldProcessor GetOldProcessor() {
++  return OldProcessor::kA4;
++}
++#else
+ inline OldProcessor GetOldProcessor() {
+   static const OldProcessor processor = [] {
+     cpu_type_t type = 0;
+@@ -46,6 +57,7 @@ inline OldProcessor GetOldProcessor() {
+   }();
+   return processor;
+ }
++#endif
+ 
+ // An animation without an end is an ornament: a spinner, a placeholder that
+ // shimmers. It runs while the page behind it loads, and 60 frames a second of
+diff --git a/base/ios/ornament_share.h b/base/ios/ornament_share.h
+index 05252e2c..2a09b059 100644
+--- a/base/ios/ornament_share.h
++++ b/base/ios/ornament_share.h
+@@ -5,9 +5,16 @@
+ #ifndef BASE_IOS_ORNAMENT_SHARE_H_
+ #define BASE_IOS_ORNAMENT_SHARE_H_
+ 
+-#include <mach/mach.h>
+ #include <stdint.h>
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include <vs_host.h>
++extern "C" long vs_syscall(long n, long a, long b, long c, long d, long e,
++                           long f);
++#else
++#include <mach/mach.h>
++#endif
++
+ #include <algorithm>
+ 
+ #include "base/command_line.h"
+@@ -106,6 +113,14 @@ class OrnamentShare {
+     if (is_off_ || (!looked_.is_null() && now - looked_ < Milliseconds(300))) {
+       return;
+     }
++#if defined(VENETIUM_SYMBIAN)
++    // (Milliseconds, as long as the host can tell.)
++    const long idle_ms = vs_syscall(VS_SYS_idle, 0, 0, 0, 0, 0, 0);
++    if (idle_ms < 0) {
++      return;
++    }
++    const uint32_t idle = static_cast<uint32_t>(idle_ms) / 10;
++#else
+     host_cpu_load_info_data_t load = {};
+     mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
+     static const mach_port_t host = mach_host_self();
+@@ -116,6 +131,7 @@ class OrnamentShare {
+     }
+     // (In hundredths of a second, of all processors.)
+     const uint32_t idle = load.cpu_ticks[CPU_STATE_IDLE];
++#endif
+     if (!looked_.is_null()) {
+       is_busy_ = Milliseconds(10) * (idle - idle_) < (now - looked_) / 10;
+       // (A page's thread may be busy with one of two processors.)
+diff --git a/base/metrics/statistics_recorder.cc b/base/metrics/statistics_recorder.cc
+index bdb82972..a8d9cde0 100644
+--- a/base/metrics/statistics_recorder.cc
++++ b/base/metrics/statistics_recorder.cc
+@@ -526,7 +526,8 @@ void StatisticsRecorder::SetRecordChecker(
+ 
+ // static
+ bool StatisticsRecorder::ShouldRecordHistogram(uint32_t histogram_hash) {
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+   // Nobody reads them here: some two thousand histograms, each with its name
+   // and its counts, would only take memory a page could have.
+   constexpr bool kNobodyReadsThem = true;
+diff --git a/ipc/ipc_mojo_bootstrap.cc b/ipc/ipc_mojo_bootstrap.cc
+index b3042828..59d0a9d1 100644
+--- a/ipc/ipc_mojo_bootstrap.cc
++++ b/ipc/ipc_mojo_bootstrap.cc
+@@ -164,7 +164,8 @@ class ScopedUrgentMessageNotification {
+   raw_ptr<UrgentMessageObserver> observer_;
+ };
+ 
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+ // Venetium for iOS: the pages of all tabs and sites share one thread, with one
+ // or two slow cores, and a busy page has seconds of tasks in its queue. Behind
+ // them waited the page's new size (so that fullscreen, or a turned device, came
+@@ -1123,7 +1124,8 @@ class ChannelAssociatedGroupController
+ 
+       ScopedUrgentMessageNotification scoped_urgent_message_notification(
+           message->has_flag(mojo::Message::kFlagIsUrgent)
+-#if BUILDFLAG(IS_IOS) && defined(ARCH_CPU_32_BITS)
++#if (BUILDFLAG(IS_IOS) || defined(VENETIUM_SYMBIAN)) && \
++    defined(ARCH_CPU_32_BITS)
+                   || (client && IsUrgentInterface(client->interface_name()))
+ #endif
+               ? urgent_message_observer_

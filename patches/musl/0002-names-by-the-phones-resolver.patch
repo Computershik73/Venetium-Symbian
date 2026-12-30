@@ -1,0 +1,38 @@
+--- a/src/network/lookup_name.c	2026-12-29 11:53:26.592710366 +0400
++++ b/src/network/lookup_name.c	2026-12-29 11:53:26.610100656 +0400
+@@ -187,6 +187,24 @@
+ 	return EAI_NODATA;
+ }
+ 
++/* venetium-symbian: the phone's own resolver, which knows its access point's
++ * servers (libc/vs_host.h, VS_SYS_resolve); -ENOSYS: there is none. */
++static int name_from_host(struct address buf[static MAXADDRS], char canon[static 256], const char *name, int family)
++{
++	struct { unsigned short family, port; unsigned char addr[4], zero[8]; } found[16];
++	long n = __syscall(0x5609, name, found, 16);
++	if (n == -ENOSYS) return -ENOSYS;
++	if (n < 0) return EAI_AGAIN;
++	if (!n || family == AF_INET6) return EAI_NONAME;
++	for (long i=0; i<n; i++) {
++		memset(&buf[i], 0, sizeof buf[i]);
++		buf[i].family = AF_INET;
++		memcpy(buf[i].addr, found[i].addr, 4);
++	}
++	strcpy(canon, name);
++	return n;
++}
++
+ static int name_from_dns_search(struct address buf[static MAXADDRS], char canon[static 256], const char *name, int family)
+ {
+ 	char search[256];
+@@ -331,6 +349,10 @@
+ 	if (!cnt) cnt = name_from_numeric(buf, name, family);
+ 	if (!cnt && !(flags & AI_NUMERICHOST)) {
+ 		cnt = name_from_hosts(buf, canon, name, family);
++		if (!cnt) {
++			cnt = name_from_host(buf, canon, name, family);
++			if (cnt == -ENOSYS) cnt = 0;
++		}
+ 		if (!cnt) cnt = name_from_dns_search(buf, canon, name, family);
+ 	}
+ 	if (cnt<=0) return cnt ? cnt : EAI_NONAME;
