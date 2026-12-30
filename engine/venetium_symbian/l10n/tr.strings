@@ -199,7 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Venetium'un arayüz dili ve web sitelerinden istenen dil.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Venetium'un reklam engelleyicisi %@ adresini engelledi. Menüdeki “Reklamları engelle” bunu bir site için kapatır.";
 "Version" = "Sürüm";
-"Volume: %@" = "Ses düzeyi: %@";
+"Volume" = "Ses düzeyi";
 "Web address" = "Web adresi";
 "What was downloaded is kept, and the download will go on from there." = "İndirilen kısım saklandı: indirme oradan sürecek.";
 "Which disk to download the update to?" = "Güncelleme hangi diske indirilsin?";

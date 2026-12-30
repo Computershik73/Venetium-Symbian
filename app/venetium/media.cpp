@@ -16,9 +16,9 @@
 #include "../../host/kernel/vsk.h"
 #include "../../host/symbian/port.h"
 
-static volatile TInt gVolume = 6;
+static volatile TInt gVolume = 10;   // of KVsLoudest
 TInt VsVolume() { return gVolume; }
-void VsSetVolume(TInt aVolume) { gVolume = Max(0, Min(10, aVolume)); }
+void VsSetVolume(TInt aVolume) { gVolume = Max(0, Min(KVsLoudest, aVolume)); }
 
 // ---- waiting for news in the engine's thread ---------------------------------------------------------------------
 
@@ -178,7 +178,7 @@ private:
         {
         iVolume = gVolume;
         // (Its steps are even, ears' are not: the square of it.)
-        iStream->SetVolume(iStream->MaxVolume() * iVolume * iVolume / 100);
+        iStream->SetVolume(iStream->MaxVolume() * iVolume * iVolume / (KVsLoudest * KVsLoudest));
         }
     void MaoscOpenComplete(TInt aError) { iError = aError; iLoop->News(); }
     void MaoscBufferCopied(TInt aError, const TDesC8&)
@@ -209,6 +209,7 @@ class CVsFilm : public CBase, public MMMFDevVideoPlayObserver
 public:
     ~CVsFilm()
         {
+        VsFilmPlays(EFalse);
         Give();
         if (iPlay && iReady && !iFatal) iPlay->Stop();
         delete iPlay;
@@ -311,6 +312,12 @@ public:
         {
         if (iError) return VsErrno(iError);
         if (iPlay->NumFreeBuffers() == 0) return 0;
+        // (It begins, or had nothing for a while: then its page is to be quick for some time.
+        // For always would cost a sixth of the pictures.)
+        const TUint now = User::NTickCount();
+        if (now - iFed > 400) iUrgent = now;
+        iFed = now;
+        VsFilmPlays(now - iUrgent < 15000);
         TInt given = 0;
         TRAPD(r, given = PutL(aData, aSize, aTime));
         return r == KErrNone ? given : VsErrno(r);
@@ -323,7 +330,13 @@ public:
         TRAPD(r, got = GetL(aTo));
         return r == KErrNone ? got : VsErrno(r);
         }
-    long Wait(TInt aMs) { iLoop->Wait(aMs); return iError ? VsErrno(iError) : 0; }
+    long Wait(TInt aMs)
+        {
+        iLoop->Wait(aMs);
+        // (A film that waits for more is one that plays; one that rests for so long is not.)
+        if (User::NTickCount() - iFed > 8000) VsFilmPlays(EFalse);
+        return iError ? VsErrno(iError) : 0;
+        }
     void Wake() { iLoop->Wake(); }
 private:
     TInt PutL(const TUint8* aData, TInt aSize, TInt64 aTime)
@@ -384,7 +397,7 @@ private:
     THwDeviceId iDevice;
     TVideoPicture* iTaken;
     TInt iError;
-    TUint iSequence, iLight, iGot;
+    TUint iSequence, iLight, iGot, iFed, iUrgent;
     TBool iReady, iFatal;
     };
 

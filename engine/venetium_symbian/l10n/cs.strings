@@ -199,7 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Jazyk Venetium a jazyk, který se požaduje od webů.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Blokátor reklam aplikace Venetium zablokoval %@. Položka „Blokovat reklamy“ v nabídce jej pro daný web vypne.";
 "Version" = "Verze";
-"Volume: %@" = "Hlasitost: %@";
+"Volume" = "Hlasitost";
 "Web address" = "Webová adresa";
 "What was downloaded is kept, and the download will go on from there." = "Stažená část zůstává: stahování bude pokračovat od tohoto místa.";
 "Which disk to download the update to?" = "Na který disk stáhnout aktualizaci?";

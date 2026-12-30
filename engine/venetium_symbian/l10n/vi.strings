@@ -199,7 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Ngôn ngữ giao diện của Venetium, và ngôn ngữ được yêu cầu từ các trang web.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Trình chặn quảng cáo của Venetium đã chặn %@. Mục “Chặn quảng cáo” trong menu sẽ tắt tính năng này cho từng trang web.";
 "Version" = "Phiên bản";
-"Volume: %@" = "Âm lượng: %@";
+"Volume" = "Âm lượng";
 "Web address" = "Địa chỉ web";
 "What was downloaded is kept, and the download will go on from there." = "Phần đã tải được giữ lại: quá trình tải sẽ tiếp tục từ đó.";
 "Which disk to download the update to?" = "Tải bản cập nhật về ổ đĩa nào?";

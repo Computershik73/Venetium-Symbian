@@ -409,3 +409,18 @@ index f14ab0b6..0ae9d848 100644
      ]
    }
    if (is_android) {
+diff --git a/build/config/gcc/BUILD.gn b/build/config/gcc/BUILD.gn
+index 0ae9d848..c2e9a858 100644
+--- a/build/config/gcc/BUILD.gn
++++ b/build/config/gcc/BUILD.gn
+@@ -111,6 +111,10 @@ config("executable_config") {
+       "-Wl,--no-export-dynamic",
+       "-Wl,-T," +
+           rebase_path(venetium_symbian_image_script, root_build_dir),
++
++      # What runs lies together (tools/ninja.sh puts the list there).
++      "-Wl,--symbol-ordering-file=code-order.txt",
++      "-Wl,--no-warn-symbol-ordering",
+       "-L$venetium_symbian_sysroot/lib",
+     ]
+ 

@@ -53,6 +53,16 @@ class Screen {
   // |pixels| are looked at only when |key| is not known yet.
   void DrawPixels(const gfx::Transform& transform, const gfx::RectF& rect, uint64_t key,
                   const SkPixmap& pixels, const gfx::RectF& part, float opacity, bool blend, bool smooth);
+  // A picture within the frame that is drawn by itself first, known by |key|, and then as
+  // a part of others: what is drawn next goes into it, until the next of these or Begin().
+  // It keeps what it had. |before|: what the processor drew of it, if it did last time.
+  // False: there is no room for it.
+  bool BeginOwn(uint64_t key, const gfx::Size& size, const SkPixmap* before);
+  bool HasOwn(uint64_t key) const;
+  void DrawOwn(const gfx::Transform& transform, const gfx::RectF& rect, uint64_t key, const gfx::RectF& part, float opacity,
+               bool smooth);
+  // The processor goes on with it.
+  void TakeOwn(uint64_t key, const SkPixmap& to);
   // A frame the processor drew: |damage| of it is new.
   void Upload(const SkPixmap& frame, const gfx::Rect& damage);
   void ReadBack(const SkPixmap& frame);
@@ -67,6 +77,7 @@ class Screen {
     gfx::Size size;
     unsigned used = 0;  // in which frame
     bool smooth = false;
+    bool own = false;   // drawn here: it cannot be had again
   };
   Screen(const VsGl& gl);
   bool Start();
@@ -74,11 +85,15 @@ class Screen {
   struct Program {
     unsigned id = 0;
     int scale = -1, opacity = -1, color = -1, light = -1, colors = -1, box = -1, radii = -1;
+    gfx::Size scaled;  // for a target so large
   };
   bool MakeProgram(Program* both, const char* uniforms, const char* color);
-  void Use(const Program& program);
+  void Use(Program& program);
+  // Draws into |texture|.
+  void Target(unsigned buffer, const gfx::Size& size);
+  void Read(const gfx::Size& size, const SkPixmap& to);
   // The one of the two for this quad; what is not opaque then is blended.
-  const Program& Choose(const Program* both, const gfx::Transform& transform, const gfx::RectF& rect, bool* blend);
+  const Program& Choose(Program* both, const gfx::Transform& transform, const gfx::RectF& rect, bool* blend);
   void Blend(bool blend);
   Texture Take(const gfx::Size& size);
   void Fill(const Texture& texture, const SkPixmap& pixels, const gfx::Rect& part);
@@ -93,9 +108,10 @@ class Screen {
 
   const VsGl gl_;
   gfx::Size size_;
-  unsigned target_ = 0, buffer_ = 0;
+  unsigned target_ = 0, buffer_ = 0, own_buffer_ = 0;
+  gfx::Size into_;  // how large that is which is drawn into
   unsigned program_ = 0;
-  Program copy_[2], plain_[2], film_[2];
+  Program copy_[2], plain_[2], film_[2], own_[2];
   std::optional<gfx::RRectF> round_;
   struct Film {
     unsigned ids[3] = {};

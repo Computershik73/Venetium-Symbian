@@ -56,7 +56,11 @@ private:
     // The keys at the phone's side: how loud it is.
     void MrccatoCommand(TRemConCoreApiOperationId aWhat, TRemConCoreApiButtonAction aHow);
     void ListenL();
+    void Louder(TInt aBy);
+    static TInt StillHeld(TAny* aThis);
     CRemConInterfaceSelector* iKeys;
+    CPeriodic* iHeld;       // a key at the side is
+    TInt iHeldBy, iHeldFor;
 
     TBool AskL(TDes& aText, TInt aResource);
     void FieldL(const TVsNews& aNews);
@@ -198,6 +202,7 @@ CVsAppUi::~CVsAppUi()
     {
     if (iBridge) VsMediaLeave();
     delete iKeys;
+    delete iHeld;
     delete iLater;
     delete iLeaving;
     delete iRemote;
@@ -209,6 +214,7 @@ CVsAppUi::~CVsAppUi()
 
 void CVsAppUi::ListenL()
     {
+    iHeld = CPeriodic::NewL(CActive::EPriorityStandard);
     iKeys = CRemConInterfaceSelector::NewL();
     CRemConCoreApiTarget::NewL(*iKeys, *this);   // (which is the selector's)
     iKeys->OpenTargetL();
@@ -216,8 +222,28 @@ void CVsAppUi::ListenL()
 
 void CVsAppUi::MrccatoCommand(TRemConCoreApiOperationId aWhat, TRemConCoreApiButtonAction aHow)
     {
-    if (aHow == ERemConCoreApiButtonRelease || (aWhat != ERemConCoreApiVolumeUp && aWhat != ERemConCoreApiVolumeDown)) return;
-    VsSetVolume(VsVolume() + (aWhat == ERemConCoreApiVolumeUp ? 1 : -1));
+    if (aWhat != ERemConCoreApiVolumeUp && aWhat != ERemConCoreApiVolumeDown) return;
+    if (iHeld) iHeld->Cancel();
+    if (aHow == ERemConCoreApiButtonRelease) return;
+    iHeldBy = aWhat == ERemConCoreApiVolumeUp ? 1 : -1;
+    iHeldFor = 0;
+    Louder(iHeldBy);
+    // (A click has no end that is told; and one that is not told must not go on for ever.)
+    if (aHow == ERemConCoreApiButtonPress && iHeld) iHeld->Start(500000, 120000, TCallBack(StillHeld, this));
+    }
+
+TInt CVsAppUi::StillHeld(TAny* aThis)
+    {
+    CVsAppUi* self = (CVsAppUi*)aThis;
+    self->Louder(self->iHeldBy);
+    if (++self->iHeldFor < KVsLoudest && VsVolume() > 0 && VsVolume() < KVsLoudest) return ETrue;
+    self->iHeld->Cancel();
+    return EFalse;
+    }
+
+void CVsAppUi::Louder(TInt aBy)
+    {
+    VsSetVolume(VsVolume() + aBy);
     vsk_logf("volume: %d\n", VsVolume());
     TBuf<20> text;
     text.Format(_L("volume:%d"), VsVolume());

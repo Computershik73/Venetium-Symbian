@@ -52,6 +52,8 @@
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
 #include "third_party/blink/public/mojom/frame/find_in_page.mojom.h"
+#include "third_party/skia/include/core/SkCanvas.h"
+#include "third_party/skia/include/core/SkPathBuilder.h"
 #include "ui/base/page_transition_types.h"
 #include "url/scheme_host_port.h"
 #include "venetium_symbian/shell/vs_ad_block.h"
@@ -859,6 +861,64 @@ class Notice : public View {
   std::u16string text_;
 };
 
+// How loud it is, as iOS 6 showed it: a dark see-through square in the middle, a speaker,
+// and sixteen steps.
+class VolumeBox : public View {
+ public:
+  static constexpr int kSteps = 16;
+  void SetVolume(int volume) {
+    volume_ = std::clamp(volume, 0, kSteps);
+    Redraw();
+  }
+  void Draw(Painter& painter) override {
+    const float p = PointScale();
+    painter.Round(gfx::RectF(bounds()), 10 * p, 0xa6000000);
+    painter.Text(L("Volume"), {17, true}, SK_ColorWHITE, gfx::Rect(P(8), P(10), width() - 2 * P(8), P(24)), Align::kCenter);
+    // The speaker; what comes out of it, unless it is silent.
+    SkCanvas* canvas = painter.canvas();
+    canvas->save();
+    canvas->translate((width() - 78 * p) / 2, 42 * p);
+    canvas->scale(p, p);
+    SkPathBuilder speaker;
+    speaker.moveTo(2, 25);
+    speaker.lineTo(15, 25);
+    speaker.lineTo(35, 7);
+    speaker.lineTo(35, 67);
+    speaker.lineTo(15, 49);
+    speaker.lineTo(2, 49);
+    speaker.close();
+    const SkPath body = speaker.detach();
+    painter.Path(body, SK_ColorWHITE);
+    painter.Stroke(body, SK_ColorWHITE, 3);
+    if (volume_ > 0) {
+      for (float radius : {13.f, 25.f, 37.f}) {
+        SkPathBuilder wave;
+        wave.addArc(SkRect::MakeLTRB(38 - radius, 37 - radius, 38 + radius, 37 + radius), -42, 84);
+        painter.Stroke(wave.detach(), SK_ColorWHITE, 5.5f);
+      }
+    } else {
+      SkPathBuilder cross;
+      cross.moveTo(48, 27);
+      cross.lineTo(68, 47);
+      cross.moveTo(68, 27);
+      cross.lineTo(48, 47);
+      painter.Stroke(cross.detach(), SK_ColorWHITE, 5.5f);
+    }
+    canvas->restore();
+    // (Whole pixels: else some steps are wider than others.)
+    const int wide = P(7), gap = std::max(P(1), 1), high = P(6), all = kSteps * wide + (kSteps - 1) * gap;
+    const int left = (width() - all) / 2, top = height() - P(16) - high;
+    painter.Fill(gfx::Rect(left - gap, top - gap, all + 2 * gap, high + 2 * gap), 0x80000000);
+    for (int i = 0; i < volume_; ++i) {
+      painter.Fill(gfx::Rect(left + i * (wide + gap), top, wide, high), SK_ColorWHITE);
+    }
+  }
+  bool Contains(const gfx::Point& at) const override { return false; }
+
+ private:
+  int volume_ = 0;
+};
+
 namespace {
 
 class Shade : public Button {
@@ -967,6 +1027,8 @@ void Browser::Build() {
   };
   notice_ = window->Make<Notice>();
   notice_->SetHidden(true);
+  volume_box_ = window->Make<VolumeBox>();
+  volume_box_->SetHidden(true);
   Root::Get().on_keyboard = [this] { Layout(); };
   SiteIcons::Get().on_change = [this] {
     if (ntp_ && !ntp_->hidden()) {
@@ -1067,6 +1129,9 @@ void Browser::Layout() {
     const int width = std::min(w - P(24), P(480)), height = notice_->HeightFor(width);
     const int foot = h - std::max(keyboard, bottom && !fullscreen_ ? bar : 0);
     notice_->SetFrame(gfx::Rect((w - width) / 2, foot - P(16) - height, width, height));
+  }
+  if (!volume_box_->hidden()) {
+    volume_box_->SetFrame(gfx::Rect((w - P(155)) / 2, (h - P(155)) / 2, P(155), P(155)));
   }
 }
 
@@ -2071,10 +2136,11 @@ void Browser::FindReply(content::Shell* shell, int matches, int active) {
 
 View* Browser::AddOverlay(std::unique_ptr<View> overlay) {
   View* view = Root::Get().window()->Add(std::move(overlay));
-  // (The notice stays in front.)
-  if (notice_) {
-    std::unique_ptr<View> notice = Root::Get().window()->Take(notice_);
-    Root::Get().window()->Add(std::move(notice));
+  // (The notices stay in front.)
+  for (View* front : {static_cast<View*>(notice_), static_cast<View*>(volume_box_)}) {
+    if (front) {
+      Root::Get().window()->Add(Root::Get().window()->Take(front));
+    }
   }
   return view;
 }
@@ -2372,6 +2438,23 @@ void Browser::ClearData(bool history, bool site_data, bool cache) {
                                                     content::BrowsingDataRemover::ORIGIN_TYPE_UNPROTECTED_WEB);
 }
 
+void Browser::ShowVolume(int volume) {
+  if (!built_) {
+    return;
+  }
+  volume_box_->SetVolume(volume);
+  volume_fade_.Stop();
+  volume_box_->SetAlpha(1);
+  if (volume_box_->hidden()) {
+    volume_box_->SetHidden(false);
+    Layout();
+  }
+  volume_timer_.Start(FROM_HERE, base::Milliseconds(1200), base::BindOnce([](Browser* self) {
+                        self->volume_fade_.Run(300, [self](float at) { self->volume_box_->SetAlpha(1 - at); },
+                                               [self] { self->volume_box_->SetHidden(true); });
+                      }, base::Unretained(this)));
+}
+
 void Browser::ShowNotice(const std::u16string& text) {
   if (!built_) {
     return;
@@ -2566,8 +2649,10 @@ void Browser::Do(const std::string& name) {
       LOG(WARNING) << "vs: no question";
     }
   } else if (word == "volume") {
-    // (The phone's keys: 0 to 10.)
-    ShowNotice(L("Volume: %@", base::UTF8ToUTF16(rest)));
+    // (The phone's keys: 0 to 16.)
+    int volume = 0;
+    base::StringToInt(rest, &volume);
+    ShowVolume(volume);
   } else if (word == "notice") {
     ShowNotice(base::UTF8ToUTF16(rest));
   } else {

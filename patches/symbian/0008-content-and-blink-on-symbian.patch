@@ -2767,3 +2767,164 @@ index b7227c43..73dcd6cc 100644
    SkBitmap sk_bitmap;
    sk_bitmap.installPixels(software_resource->pixmap());
    // This is software path, so |canvas| and |video_frame| are always
+diff --git a/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc b/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc
+index 6638e94f..e488274d 100644
+--- a/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc
++++ b/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc
+@@ -433,7 +433,12 @@ void ParkableStringManager::ScheduleAgingTaskIfNeeded() {
+   // Delay the first aging tick, since this renderer may be short-lived, we do
+   // not want to waste CPU time compressing memory that is going away soon.
+   if (!first_string_aging_was_delayed_) {
++#if defined(VENETIUM_SYMBIAN)
++    // (A player's page has 7 MB of scripts, and its film begins before the minute is over.)
++    delay = base::Seconds(15);
++#else
+     delay = kFirstParkingDelay;
++#endif
+     first_string_aging_was_delayed_ = true;
+   }
+ 
+diff --git a/components/viz/service/display/software_renderer.cc b/components/viz/service/display/software_renderer.cc
+index 3087be46..8e24aa15 100644
+--- a/components/viz/service/display/software_renderer.cc
++++ b/components/viz/service/display/software_renderer.cc
+@@ -158,6 +158,22 @@ void SoftwareRenderer::BeginDrawingFrame() {
+   TRACE_EVENT0("viz", "SoftwareRenderer::BeginDrawingFrame");
+ #if defined(VENETIUM_SYMBIAN)
+   on_screen_ = ScreenCanDrawFrame() && screen_;
++  own_on_screen_ = on_screen_;
++  for (const auto& pass : *current_frame()->render_passes_in_draw_order) {
++    own_on_screen_ =
++        own_on_screen_ && (pass.get() == current_frame()->root_render_pass ||
++                           !WhyNotOnScreen(pass.get()));
++  }
++  if (!own_on_screen_ && screen_) {
++    // The processor goes on with those the chip has.
++    for (auto& [id, own] : render_pass_bitmaps_) {
++      SkPixmap pixels;
++      if (screen_->HasOwn(ScreenKey(id)) && own.bitmap.peekPixels(&pixels)) {
++        screen_->TakeOwn(ScreenKey(id), pixels);
++        own.by_processor = true;
++      }
++    }
++  }
+ #endif
+ }
+ 
+@@ -302,6 +318,29 @@ void SoftwareRenderer::BeginDrawingRenderPass(
+     return;
+   }
+   if (screen_ && render_pass != current_frame()->root_render_pass) {
++    auto& own = render_pass_bitmaps_.at(render_pass->id);
++    SkPixmap pixels;
++    own.bitmap.peekPixels(&pixels);
++    own_begun_ = own_on_screen_ &&
++                 screen_->BeginOwn(ScreenKey(render_pass->id),
++                                   gfx::Size(pixels.width(), pixels.height()),
++                                   own.by_processor ? &pixels : nullptr);
++    if (own_begun_) {
++      own.by_processor = false;
++      current_canvas_ = nullptr;
++      current_framebuffer_canvas_.reset();
++      if (render_pass_update_rect == gfx::Rect(viewport_size)) {
++        EnsureScissorTestDisabled();
++      } else {
++        SetScissorTestRect(render_pass_update_rect);
++      }
++      if (needs_clear && render_pass->has_transparent_background) {
++        screen_->SetScissor(is_scissor_enabled_ ? &scissor_rect_ : nullptr);
++        screen_->Clear(SkColors::kTransparent);
++      }
++      return;
++    }
++    own.by_processor = true;
+     venetium::Screen::Forget(ScreenKey(render_pass->id));
+   }
+ #endif
+@@ -351,8 +390,9 @@ bool SoftwareRenderer::IsSoftwareResource(ResourceId resource_id) {
+ void SoftwareRenderer::DoDrawQuad(const DrawQuad* quad,
+                                   const gfx::QuadF* draw_region) {
+ #if defined(VENETIUM_SYMBIAN)
+-  if (on_screen_ && current_frame()->current_render_pass ==
+-                        current_frame()->root_render_pass) {
++  if (on_screen_ && (current_frame()->current_render_pass ==
++                         current_frame()->root_render_pass ||
++                     own_begun_)) {
+     DrawQuadOnScreen(quad);
+     return;
+   }
+@@ -459,9 +499,8 @@ void SoftwareRenderer::DoDrawQuad(const DrawQuad* quad,
+ }
+ 
+ #if defined(VENETIUM_SYMBIAN)
+-// Why the chip cannot draw this frame's root pass; null: it can.
+-const char* SoftwareRenderer::WhyNotOnScreen() {
+-  const AggregatedRenderPass* root = current_frame()->root_render_pass;
++// Why the chip cannot draw this pass; null: it can.
++const char* SoftwareRenderer::WhyNotOnScreen(const AggregatedRenderPass* root) {
+   if (!root->copy_requests.empty()) {
+     return "a copy is asked for";
+   }
+@@ -509,7 +548,7 @@ const char* SoftwareRenderer::WhyNotOnScreen() {
+ }
+ 
+ bool SoftwareRenderer::ScreenCanDrawFrame() {
+-  const char* why = WhyNotOnScreen();
++  const char* why = WhyNotOnScreen(current_frame()->root_render_pass);
+   // (--vi-scrolls: how many frames in a row, and what else they have.)
+   static const bool tells =
+       base::CommandLine::ForCurrentProcess()->HasSwitch("vi-scrolls");
+@@ -536,7 +575,9 @@ void SoftwareRenderer::DrawQuadOnScreen(const DrawQuad* quad) {
+   transform.PostConcat(current_frame()->target_to_device_transform);
+   transform.Flatten();
+   if (ShouldApplyRoundedCorner(quad)) {
+-    const gfx::RRectF& round = state->mask_filter_info.rounded_corner_bounds();
++    gfx::RRectF round = state->mask_filter_info.rounded_corner_bounds();
++    round.Offset(-gfx::Vector2dF(
++        current_frame()->current_render_pass->output_rect.OffsetFromOrigin()));
+     gfx::Rect within = gfx::ToEnclosingRect(round.rect());
+     if (is_scissor_enabled_) {
+       within.Intersect(scissor_rect_);
+@@ -601,6 +642,13 @@ void SoftwareRenderer::DrawQuadOnScreen(const DrawQuad* quad) {
+       if (part.IsEmpty()) {
+         part = gfx::RectF(pixels.width(), pixels.height());
+       }
++      if (screen_->HasOwn(ScreenKey(pass->render_pass_id))) {
++        screen_->DrawOwn(transform, rect, ScreenKey(pass->render_pass_id),
++                         cc::MathUtil::ScaleRectProportional(
++                             part, gfx::RectF(quad->rect), rect),
++                         state->opacity, smooth);
++        break;
++      }
+       screen_->DrawPixels(transform, rect, ScreenKey(pass->render_pass_id),
+                           pixels,
+                           cc::MathUtil::ScaleRectProportional(
+diff --git a/components/viz/service/display/software_renderer.h b/components/viz/service/display/software_renderer.h
+index f3d3a058..dcfdac6a 100644
+--- a/components/viz/service/display/software_renderer.h
++++ b/components/viz/service/display/software_renderer.h
+@@ -82,6 +82,9 @@ class VIZ_SERVICE_EXPORT SoftwareRenderer : public DirectRenderer {
+  private:
+   struct RenderPassBitmapBacking {
+     SkBitmap bitmap;
++#if defined(VENETIUM_SYMBIAN)
++    bool by_processor = false;  // what is in it was drawn there
++#endif
+     gfx::Rect drawn_rect;
+   };
+   void ClearCanvas(SkColor color);
+@@ -123,11 +126,13 @@ class VIZ_SERVICE_EXPORT SoftwareRenderer : public DirectRenderer {
+ #if defined(VENETIUM_SYMBIAN)
+   // Whether the graphics chip can draw all there is in the frame's root pass.
+   bool ScreenCanDrawFrame();
+-  const char* WhyNotOnScreen();
++  const char* WhyNotOnScreen(const AggregatedRenderPass* root);
+   void DrawQuadOnScreen(const DrawQuad* quad);
+ 
+   std::unique_ptr<venetium::Screen> screen_;
+   bool on_screen_ = false;      // this frame is drawn by the chip
++  bool own_on_screen_ = false;  // the pictures within the frame too
++  bool own_begun_ = false;      // one of them is drawn there now
+   bool canvas_is_old_ = false;  // the last one was: the canvas does not have it
+ #endif
+ 

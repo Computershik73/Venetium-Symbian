@@ -15,6 +15,7 @@
 #include <string>
 #include <utility>
 
+#include "base/command_line.h"
 #include "base/files/file_descriptor_watcher_posix.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
@@ -62,6 +63,7 @@
 #include "url/url_constants.h"
 #include "venetium_symbian/shell/vs_app.h"
 #include "venetium_symbian/shell/vs_browser.h"
+#include "venetium_symbian/shell/vs_heap.h"
 #include "venetium_symbian/shell/vs_strings.h"
 #include "venetium_symbian/shell/vs_ui.h"
 
@@ -88,6 +90,7 @@ std::string AccountName(const std::string& name) {
 }
 
 void TellMemory() {
+  venetium::Heap::Get().Tell();
   using base::trace_event::MemoryAllocatorDump;
   static uint64_t number = 0;
   base::trace_event::MemoryDumpManager::GetInstance()->CreateProcessDump(
@@ -606,6 +609,9 @@ ShellPlatformDataAura* ShellPlatformDelegate::GetShellPlatformDataAura() {
 }
 
 void ShellPlatformDelegate::Initialize(const gfx::Size& default_window_size) {
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("vs-heap")) {
+    venetium::Heap::Get().Start();
+  }
   platform_ = std::make_unique<PlatformData>();
   platform_->aura = std::make_unique<ShellPlatformDataAura>(default_window_size);
   platform_->aura->ShowWindow();

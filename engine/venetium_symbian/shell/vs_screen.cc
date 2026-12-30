@@ -134,7 +134,8 @@ bool Screen::MakeProgram(Program* both, const char* uniforms, const char* color)
 bool Screen::Start() {
   // (Skia's pixels are blue first, the chip has them red first.)
   if (!MakeProgram(copy_, "uniform sampler2D s; uniform float o;", "texture2D(s, v).bgra * o") ||
-      !MakeProgram(plain_, "uniform vec4 f;", "f")) {
+      !MakeProgram(plain_, "uniform vec4 f;", "f") ||
+      !MakeProgram(own_, "uniform sampler2D s; uniform float o;", "texture2D(s, v) * o")) {
     return false;
   }
   // (|l|: what is dark and how much light a step is; |c|: what the colors add.)
@@ -144,7 +145,7 @@ bool Screen::Start() {
                   "vec4 film() { float y = (texture2D(s, v).r - l.x) * l.y, b = texture2D(u, v).r - 0.502, r = texture2D(w, v).r - 0.502;"
                   "return vec4(clamp(vec3(y + c.x * r, y - c.y * b - c.z * r, y + c.w * b), 0.0, 1.0), 1.0) * o; }",
                   "film()")) {
-    for (const Program& program : film_) {
+    for (Program& program : film_) {
       Use(program);
       gl_.Uniform1i(gl_.GetUniformLocation(program.id, "s"), 0);
       gl_.Uniform1i(gl_.GetUniformLocation(program.id, "u"), 1);
@@ -158,14 +159,102 @@ bool Screen::Start() {
   gl_.EnableVertexAttribArray(1);
   gl_.BlendFunc(kOne, kOneMinusAlpha);
   gl_.GenFramebuffers(1, &buffer_);
+  gl_.GenFramebuffers(1, &own_buffer_);
   return gl_.GetError() == 0;
 }
 
-void Screen::Use(const Program& program) {
+void Screen::Use(Program& program) {
   if (program_ != program.id) {
     program_ = program.id;
     gl_.UseProgram(program.id);
   }
+  if (program.scaled != into_ && !into_.IsEmpty()) {
+    program.scaled = into_;
+    gl_.Uniform2f(program.scale, 2.f / into_.width(), 2.f / into_.height());
+  }
+}
+
+void Screen::Target(unsigned buffer, const gfx::Size& size) {
+  gl_.BindFramebuffer(kFramebuffer, buffer);
+  gl_.Viewport(0, 0, size.width(), size.height());
+  into_ = size;
+  round_.reset();
+}
+
+bool Screen::HasOwn(uint64_t key) const {
+  const auto known = textures_.find(key);
+  return known != textures_.end() && known->second.own;
+}
+
+bool Screen::BeginOwn(uint64_t key, const gfx::Size& size, const SkPixmap* before) {
+  auto known = textures_.find(key);
+  const bool fresh = known == textures_.end() || !known->second.own || known->second.size != size;
+  if (fresh) {
+    if (known != textures_.end()) {
+      DoForget(key);
+    }
+    Texture texture = Take(size);
+    if (!texture.id) {
+      return false;
+    }
+    texture.own = true;
+    known = textures_.insert_or_assign(key, texture).first;
+  }
+  known->second.used = frame_number_;
+  gl_.BindFramebuffer(kFramebuffer, own_buffer_);
+  gl_.FramebufferTexture2D(kFramebuffer, kColor0, kTexture2D, known->second.id, 0);
+  Target(own_buffer_, size);
+  SetScissor(nullptr);
+  if (fresh) {
+    Clear(SkColors::kTransparent);
+    if (before) {
+      const Texture theirs = Take(size);
+      if (theirs.id) {
+        Fill(theirs, *before, gfx::Rect(size));
+        Use(copy_[0]);
+        gl_.Uniform1f(copy_[0].opacity, 1);
+        Blend(false);
+        Quad(gfx::Transform(), gfx::RectF(gfx::SizeF(size)), gfx::RectF(0, 0, 1, 1));
+        gl_.DeleteTextures(1, &theirs.id);
+      }
+    }
+  }
+  return true;
+}
+
+void Screen::DrawOwn(const gfx::Transform& transform, const gfx::RectF& rect, uint64_t key, const gfx::RectF& part, float opacity,
+                     bool smooth) {
+  const auto known = textures_.find(key);
+  if (known == textures_.end()) {
+    return;
+  }
+  Texture& texture = known->second;
+  texture.used = frame_number_;
+  gl_.BindTexture(kTexture2D, texture.id);
+  if (smooth != texture.smooth) {
+    texture.smooth = smooth;
+    gl_.TexParameteri(kTexture2D, kMin, smooth ? kLinear : kNearest);
+    gl_.TexParameteri(kTexture2D, kMag, smooth ? kLinear : kNearest);
+  }
+  bool blend = true;
+  const Program& program = Choose(own_, transform, rect, &blend);
+  gl_.Uniform1f(program.opacity, opacity);
+  Blend(blend);
+  gfx::RectF uv = part;
+  uv.InvScale(texture.size.width(), texture.size.height());
+  Quad(transform, rect, uv);
+}
+
+void Screen::TakeOwn(uint64_t key, const SkPixmap& to) {
+  const auto known = textures_.find(key);
+  if (known == textures_.end() || !known->second.own) {
+    return;
+  }
+  gl_.BindFramebuffer(kFramebuffer, own_buffer_);
+  gl_.FramebufferTexture2D(kFramebuffer, kColor0, kTexture2D, known->second.id, 0);
+  Read(known->second.size, to);
+  gl_.BindFramebuffer(kFramebuffer, buffer_);
+  DoForget(key);
 }
 
 void Screen::Blend(bool blend) {
@@ -179,8 +268,8 @@ void Screen::SetRound(const gfx::RRectF* round) {
   round_ = round ? std::optional<gfx::RRectF>(*round) : std::nullopt;
 }
 
-const Screen::Program& Screen::Choose(const Program* both, const gfx::Transform& transform, const gfx::RectF& rect, bool* blend) {
-  const Program& plain = UNSAFE_TODO(both[0]);
+const Screen::Program& Screen::Choose(Program* both, const gfx::Transform& transform, const gfx::RectF& rect, bool* blend) {
+  Program& plain = UNSAFE_TODO(both[0]);
   if (!round_) {
     Use(plain);
     return plain;
@@ -199,7 +288,7 @@ const Screen::Program& Screen::Choose(const Program* both, const gfx::Transform&
     Use(plain);
     return plain;
   }
-  const Program& round = UNSAFE_TODO(both[1]);
+  Program& round = UNSAFE_TODO(both[1]);
   Use(round);
   gl_.Uniform4f(round.box, box.CenterPoint().x(), box.CenterPoint().y(), box.width() / 2, box.height() / 2);
   gl_.Uniform4f(round.radii, radii[0], radii[1], radii[2], radii[3]);
@@ -238,10 +327,12 @@ Screen::Texture Screen::Take(const gfx::Size& size) {
 // All that can be had again: it comes back when it is drawn. (Not the frame that is
 // on the screen.)
 void Screen::DropAll() {
-  for (const auto& [key, texture] : textures_) {
-    gl_.DeleteTextures(1, &texture.id);
-  }
-  textures_.clear();
+  std::erase_if(textures_, [this](const auto& one) {
+    if (!one.second.own) {
+      gl_.DeleteTextures(1, &one.second.id);
+    }
+    return !one.second.own;
+  });
   for (const Texture& texture : free_) {
     gl_.DeleteTextures(1, &texture.id);
   }
@@ -289,7 +380,7 @@ bool Screen::MakeRoom() {
   }
   auto oldest = textures_.end();
   for (auto it = textures_.begin(); it != textures_.end(); ++it) {
-    if (it->second.used != frame_number_ && (oldest == textures_.end() || it->second.used < oldest->second.used)) {
+    if (!it->second.own && it->second.used != frame_number_ && (oldest == textures_.end() || it->second.used < oldest->second.used)) {
       oldest = it;
     }
   }
@@ -342,6 +433,7 @@ void Screen::DoForget(uint64_t key) {
     return;
   }
   if (free_.size() < kMostFree) {
+    known->second.own = false;
     free_.push_back(known->second);
   } else {
     gl_.DeleteTextures(1, &known->second.id);
@@ -367,16 +459,8 @@ void Screen::Begin(const gfx::Size& size) {
     gl_.FramebufferTexture2D(kFramebuffer, kColor0, kTexture2D, target_, 0);
     const unsigned state = gl_.CheckFramebufferStatus(kFramebuffer);
     LOG_IF(ERROR, state != kComplete) << "screen: a frame of " << size.ToString() << " cannot be drawn: " << state;
-    gl_.Viewport(0, 0, size.width(), size.height());
-    for (const Program* both : {copy_, plain_, film_}) {
-      for (int i = 0; i < 2 && both->id; ++i) {
-        const Program& program = UNSAFE_TODO(both[i]);
-        Use(program);
-        gl_.Uniform2f(program.scale, 2.f / size.width(), 2.f / size.height());
-      }
-    }
   }
-  round_.reset();
+  Target(buffer_, size);
   SetScissor(nullptr);
 }
 
@@ -522,12 +606,17 @@ void Screen::Upload(const SkPixmap& frame, const gfx::Rect& damage) {
 }
 
 void Screen::ReadBack(const SkPixmap& frame) {
-  const int width = std::min(frame.width(), size_.width());
-  const int height = std::min(frame.height(), size_.height());
-  rows_.resize(static_cast<size_t>(size_.width()) * height);
-  gl_.ReadPixels(0, 0, size_.width(), height, kRgba, kByte, rows_.data());
+  gl_.BindFramebuffer(kFramebuffer, buffer_);
+  Read(size_, frame);
+}
+
+void Screen::Read(const gfx::Size& size, const SkPixmap& frame) {
+  const int width = std::min(frame.width(), size.width());
+  const int height = std::min(frame.height(), size.height());
+  rows_.resize(static_cast<size_t>(size.width()) * height);
+  gl_.ReadPixels(0, 0, size.width(), height, kRgba, kByte, rows_.data());
   for (int y = 0; y < height; ++y) {
-    const uint32_t* from = UNSAFE_TODO(rows_.data() + y * size_.width());
+    const uint32_t* from = UNSAFE_TODO(rows_.data() + y * size.width());
     uint32_t* to = frame.writable_addr32(0, y);
     for (int x = 0; x < width; ++x) {
       const uint32_t c = UNSAFE_TODO(from[x]);

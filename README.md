@@ -59,8 +59,7 @@ Tabs, history and settings are in `C:\Data\Venetium`, the log is
 ## Known problems
 
 - **Videos**: H.264 up to 720p only, which most sites have; no VP9 or AV1. A player that
-  is a heavy page itself (VK) takes half a minute to begin, and stops now and then for
-  want of memory.
+  is a heavy page itself (VK) takes half a minute to begin, and may stop for a moment then.
 - **No WebAssembly**, and no passwords are kept (sign-ins are).
 - **Heavy pages take their time**: habr.com some 40 s, and a page has about 130 MB
   before the phone writes memory to its flash.

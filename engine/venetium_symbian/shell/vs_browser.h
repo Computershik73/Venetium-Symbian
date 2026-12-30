@@ -84,6 +84,7 @@ class InputBar;
 class KeyRow;
 class NewTabPage;
 class Notice;
+class VolumeBox;
 class TabStack;
 class Toolbar;
 
@@ -163,6 +164,7 @@ class Browser {
   void ShowDownloads();
   void ExitIfDone();
   void ShowNotice(const std::u16string& text);
+  void ShowVolume(int volume);
   // A card with |commands| beside |at|. -> its number, for the two below (0: any).
   int ShowContextMenu(const gfx::Point& at, const std::u16string& title,
                        std::vector<std::pair<std::u16string, Action>> commands);
@@ -258,10 +260,11 @@ class Browser {
   raw_ptr<KeyRow> keys_ = nullptr;
   raw_ptr<InputBar> input_ = nullptr;
   raw_ptr<Notice> notice_ = nullptr;
+  raw_ptr<VolumeBox> volume_box_ = nullptr;
   raw_ptr<TabStack> stack_ = nullptr;
-  base::OneShotTimer notice_timer_, waiting_timer_;
+  base::OneShotTimer notice_timer_, waiting_timer_, volume_timer_;
   std::vector<Action> waiting_;
-  Animation notice_fade_;
+  Animation notice_fade_, volume_fade_;
 
   bool editing_ = false, typed_ = false, finding_ = false, fullscreen_ = false;
   bool put_away_ = false;

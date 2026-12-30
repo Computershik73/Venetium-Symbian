@@ -78,6 +78,16 @@ What draws: the chip puts every frame together from tiles and shows it; the tile
 (text, pictures) are the processor's. That is 4 to 20 % of a swipe's time, a frame's own
 bookkeeping in cc and viz half of it.
 
+- **The code that runs lies together** (`tools/code-order.py`, `tools/code-order.txt.xz`). An E7
+  had 65 MB of the engine's 158 in its memory, half of all: 18 MB of it ran, strewn over 54 MB
+  of pages. The list of what runs is made under qemu-arm (four scripts: a VK player, sites, a
+  film, the interface), and the linker takes it as `--symbol-ordering-file`: 43 MB. Hot and
+  cold as the iOS port's profile has them brought next to nothing. After great changes make
+  the list anew; `state` says how much of the code is in the memory.
+- **Scripts' texts are packed after 15 s**, not a minute (`parkable_string_manager.cc`), and the
+  HTTP cache's base has 256 KB of its own for each part, not 2 MB.
+- **Who holds the memory**: `--vs-heap` and `memory`, then `tools/heap.py`.
+
 Open: the E7 reads its Chinese font (2.5 MB) at each start, not known for what; a page's own
 tasks take up to 15 s on heavy sites.
 
@@ -206,7 +216,16 @@ thread's panic, writes it into the log and ends the others quietly; before, the 
 "Application closed" of each of forty. The engine's library belongs to the process for that:
 as the first thread's it went with it, and the code from under all the others.
 
-Round corners are cut by the chip too (`Screen::SetRound`): players are mostly within some, and a
+**A player that is a heavy page** (VK: 28 of 33 s its film stood still) had 6 s of film ahead, and
+fetched the next part for 12 to 16 s, all of it spent on reading memory back from the flash:
+that was the code's place, above. The rest was the order of threads: pictures come before the
+page that asks for more. When a film begins, and for 15 s after it had nothing, its page, the
+network and workers are as urgent as pictures (`VsFilmPlays`); always would cost a sixth of the
+pictures. Now it plays to its end, by itself without a stop.
+
+Boxes within boxes are pictures of their own within a frame (render passes): the chip draws those
+into textures (`Screen::BeginOwn`), and gives them back where the processor has to go on
+(`tests/pages/nested.html`). Round corners are cut by the chip too (`Screen::SetRound`): players are mostly within some, and a
 frame with anything the chip cannot do is drawn by the processor whole.
 
 `tests/media.sh` plays films and sound under qemu, with a stand-in that is as particular as the

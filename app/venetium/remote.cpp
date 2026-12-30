@@ -135,6 +135,7 @@ void CVsRemote::DoL(const TDesC8& aLine)
         {
         VsThreadTimes(ETrue);
         VsNetTell();
+        VsTellCode();
         static TInt before;
         const TInt shown = iView.PicturesShown() - before;
         before += shown;

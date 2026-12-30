@@ -199,7 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Η γλώσσα του Venetium και η γλώσσα που ζητείται από τους ιστοτόπους.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Ο αποκλεισμός διαφημίσεων του Venetium απέκλεισε το %@. Η επιλογή «Αποκλεισμός διαφημίσεων» του μενού τον απενεργοποιεί για έναν ιστότοπο.";
 "Version" = "Έκδοση";
-"Volume: %@" = "Ένταση ήχου: %@";
+"Volume" = "Ένταση ήχου";
 "Web address" = "Διεύθυνση ιστού";
 "What was downloaded is kept, and the download will go on from there." = "Όσα λήφθηκαν διατηρούνται: η λήψη θα συνεχιστεί από εκεί.";
 "Which disk to download the update to?" = "Σε ποιον δίσκο να γίνει η λήψη;";

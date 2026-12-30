@@ -33,7 +33,15 @@ SECTIONS
     PROVIDE_HIDDEN(__fini_array_end = .);
   } :code
   .got : { *(.got .got.*) } :code
-  .text : ALIGN(64) { *(.text .text.*) } :code
+  /* What the profile says is never run by itself, and what runs most by itself: a page
+   * of 4 KB that is fetched for one function then has others in it that are wanted too.
+   * (The first pattern that fits takes a section: so the cold ones are named first.) */
+  .text : ALIGN(64) {
+    *(.text.unlikely .text.unlikely.* .text.split.*)
+    . = ALIGN(4096);
+    *(.text.hot .text.hot.* .text.startup .text.startup.*)
+    *(.text .text.*)
+  } :code
   . = 0x40000000;
   .data : { *(.data .data.*) } :data
   /* Chromium's variables it wants to lock: pages of their own. */

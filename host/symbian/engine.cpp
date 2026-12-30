@@ -52,6 +52,23 @@ TInt MainThread(TAny* aEntry)
 
 }  // namespace
 
+// How much of the engine's code (and its tables) is in the memory now: what is not is read
+// from the flash when it is needed.
+void VsTellCode()
+    {
+    TInt here = 0, all = 0, part = 0;
+    TBuf8<200> parts;
+    const TInt eighth = (gCodeEnd - gCodeAt) / 16;
+    for (TUint32 at = gCodeAt; at < gCodeEnd; at += 4096)
+        {
+        all++;
+        const TInt state = vsk_port_page_state(at);
+        if (state > 0 && state & 0xff) { here++; part++; }
+        if ((TInt)(at + 4096 - gCodeAt) / eighth != (TInt)(at - gCodeAt) / eighth) { if (parts.Length() < 180) parts.AppendFormat(_L8(" %d"), part * 4); part = 0; }
+        }
+    vsk_logf("  %d KB of the engine's %d KB of code are here:%.*s\n", here * 4, all * 4, parts.Length(), parts.Ptr());
+    }
+
 // What each thread waits for, and the way there, for tools/where.py: when the engine
 // does not answer. (Of one that runs only that it does.)
 void VsTellWhere()

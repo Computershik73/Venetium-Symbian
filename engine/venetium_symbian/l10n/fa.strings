@@ -199,7 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "زبان رابط Venetium، و زبانی که از وب‌سایت‌ها درخواست می‌شود.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "مسدودکننده تبلیغات Venetium، %@ را مسدود کرد. با «مسدود کردن تبلیغات» در منو می‌توان آن را برای یک سایت خاموش کرد.";
 "Version" = "نسخه";
-"Volume: %@" = "بلندی صدا: %@";
+"Volume" = "بلندی صدا";
 "Web address" = "نشانی وب";
 "What was downloaded is kept, and the download will go on from there." = "بخش بارگیری‌شده نگه داشته می‌شود و بارگیری از همان‌جا ادامه می‌یابد.";
 "Which disk to download the update to?" = "به‌روزرسانی در کدام دیسک بارگیری شود؟";

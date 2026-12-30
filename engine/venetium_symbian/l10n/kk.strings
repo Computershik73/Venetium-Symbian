@@ -199,7 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Venetium интерфейсінің тілі және сайттардан сұралатын тіл.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Venetium жарнама бөгегіші %@ мекенжайын бөгеді. Мәзірдегі «Жарнаманы бөгеу» оны сайт үшін өшіреді.";
 "Version" = "Нұсқа";
-"Volume: %@" = "Дыбыс деңгейі: %@";
+"Volume" = "Дыбыс деңгейі";
 "Web address" = "Веб-мекенжай";
 "What was downloaded is kept, and the download will go on from there." = "Жүктелгені сақталды: жүктеу сол жерден жалғасады.";
 "Which disk to download the update to?" = "Жаңартуды қай дискіге жүктеу керек?";

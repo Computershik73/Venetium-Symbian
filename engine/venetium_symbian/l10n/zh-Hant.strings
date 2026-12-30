@@ -199,7 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Venetium 介面所用的語言，也是向網站要求的語言。";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Venetium 的廣告封鎖器封鎖了 %@。你可以透過選單中的「封鎖廣告」為個別網站關閉這項功能。";
 "Version" = "版本";
-"Volume: %@" = "音量:%@";
+"Volume" = "音量";
 "Web address" = "網址";
 "What was downloaded is kept, and the download will go on from there." = "已下載的部分會保留,下載將從該處繼續。";
 "Which disk to download the update to?" = "要將更新下載到哪個磁碟?";

@@ -667,3 +667,20 @@ index 7ee20397..80eb4636 100644
    return false;
  #else
    return true;
+diff --git a/net/base/features.cc b/net/base/features.cc
+index d3c5c435..c5fa0dee 100644
+--- a/net/base/features.cc
++++ b/net/base/features.cc
+@@ -548,7 +548,12 @@ BASE_FEATURE_PARAM(int,
+                    kSqlDiskCacheCacheSize,
+                    &kDiskCacheBackendExperiment,
+                    "SqlDiskCacheCacheSize",
++#if defined(VENETIUM_SYMBIAN)
++                   // (In pages of 4 KB, for each of its bases: 2 MB else.)
++                   64);
++#else
+                    0);
++#endif
+ BASE_FEATURE_PARAM(bool,
+                    kSqlDiskCacheConsolidatedInMemoryIndex,
+                    &kDiskCacheBackendExperiment,

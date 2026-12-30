@@ -9,7 +9,8 @@
 #include <e32std.h>
 
 long VsMedia(long n, long a, long b, long c, long d, long e);
-// How loud all of it is, 0 to 10: the phone's keys at its side.
+// How loud all of it is: the phone's keys at its side. (As many steps as iOS had.)
+const TInt KVsLoudest = 16;
 TInt VsVolume();
 void VsSetVolume(TInt aVolume);
 // Before the program ends, while the engine's calls still get here.

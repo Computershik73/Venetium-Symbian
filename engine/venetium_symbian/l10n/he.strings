@@ -199,7 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "שפת הממשק של Venetium, והשפה שמבוקשת מאתרים.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "חוסם המודעות של Venetium חסם את %@. האפשרות \"חסימת מודעות\" בתפריט מכבה אותו עבור אתר.";
 "Version" = "גרסה";
-"Volume: %@" = "עוצמת קול: %@";
+"Volume" = "עוצמת קול";
 "Web address" = "כתובת אינטרנט";
 "What was downloaded is kept, and the download will go on from there." = "מה שהורד נשמר, וההורדה תימשך משם.";
 "Which disk to download the update to?" = "לאיזה דיסק להוריד את העדכון?";

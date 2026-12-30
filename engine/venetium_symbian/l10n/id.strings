@@ -199,7 +199,7 @@
 "Venetium's words, and the language websites are asked for." = "Bahasa antarmuka Venetium, dan bahasa yang diminta dari situs web.";
 "Venetium’s ad blocker blocked %@. The menu’s “Block ads” turns it off for a site." = "Pemblokir iklan Venetium memblokir %@. “Blokir iklan” di menu dapat menonaktifkannya untuk suatu situs.";
 "Version" = "Versi";
-"Volume: %@" = "Volume: %@";
+"Volume" = "Volume";
 "Web address" = "Alamat web";
 "What was downloaded is kept, and the download will go on from there." = "Yang sudah didownload disimpan: download akan berlanjut dari sana.";
 "Which disk to download the update to?" = "Ke disk mana pembaruan didownload?";
