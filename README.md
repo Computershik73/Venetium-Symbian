@@ -13,6 +13,10 @@ interface of the iOS port: Chrome for iOS as it was on iOS 6.
 > ixbt.com, Hacker News and today's reddit.com open and scroll. Symbian Anna and
 > other phones have not been tried: how it does on yours is worth telling.
 
+![Venetium on a Nokia E7: the new tab page, reddit.com, Wikipedia, the address bar, the tabs, the menu, a link's menu, typing into a page, the settings, the black theme](docs/screenshots.png)
+
+*On a Nokia E7: a new tab, Reddit, Wikipedia, the address bar, the tabs; the menu, a link's menu, typing into a page, the settings, the black theme.*
+
 ## What it does
 
 - **Chrome's interface**: tabs as a stack of cards; an address bar that takes
