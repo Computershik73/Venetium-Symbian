@@ -254,7 +254,6 @@ static TBool gWatched;
 static TUint gFirstThread;   // the program's own
 void (*gVsBeforeEnd)();
 static TBool gScrolling;   // (vsk_port_scrolling)
-static TBool gFilmPlays;   // (VsFilmPlays)
 
 static void ThreadFault(TExcType aType)
     {
@@ -469,19 +468,18 @@ long vsk_port_idle_ms()
     return (long)(used.Int64() / 1000) & 0x7fffffff;
     }
 
-// Those that fetch what a film goes on with. Its pictures are urgent, and there are always
-// more of them: behind them a page did not get to ask for the next part until it was too
-// late. So while a film plays these are no less urgent.
-static TBool Feeds(const char* aName)
+// Just touched: for a while the page comes first, before a film as well. Under one that
+// played, taps waited 5 to 8 s for the page's thread, and "whole screen" is refused after 5.
+static TBool gPageFirst;
+static TBool Pages(const char* aName)
     {
-    return strncmp(aName, "Chrome_InProcRe", 15) == 0 || strncmp(aName, "NetworkService", 14) == 0 || strncmp(aName, "DedicatedWorker", 15) == 0;
+    return strncmp(aName, "Chrome_InProcRe", 15) == 0 || strncmp(aName, "DedicatedWorker", 15) == 0 || strncmp(aName, "ThreadPoolForeg", 15) == 0 || strncmp(aName, "NetworkService", 14) == 0;
     }
-
-void VsFilmPlays(TBool aPlays)
+void VsPageFirst(TBool aFirst)
     {
-    if (gFilmPlays == aPlays) return;
-    gFilmPlays = aPlays;
-    for (TInt i = 0; i < 256; i++) if (gThreads[i].iTid && Feeds(gThreads[i].iName)) vsk_port_thread_priority(gThreads[i].iTid, 0);
+    if (gPageFirst == aFirst) return;
+    gPageFirst = aFirst;
+    for (TInt i = 0; i < 256; i++) if (gThreads[i].iTid && Pages(gThreads[i].iName)) vsk_port_thread_priority(gThreads[i].iTid, 0);
     }
 
 void vsk_port_thread_priority(int tid, int nice)
@@ -493,9 +491,15 @@ void vsk_port_thread_priority(int tid, int nice)
     // One processor for them all. The interface is at EPriorityNormal, below it
     // what makes a frame (Chromium's kPresentation), below that everything else:
     // also the page's own thread, which Chromium holds for as urgent as a frame.
+    // (Those of a film's pictures stand above the page for the same reason: beside it they
+    // waited 20 ms for each thread that had something to do, at every call to the graphics
+    // chip, and a picture took 160 ms at vk.ru. But none may be higher than this, not even
+    // while a film plays: Symbian's own sound server comes after it, took 43 s for 18 s of
+    // sound, and a film goes by that clock. Nor may the page be above the pool's threads,
+    // which send its requests and draw it: they got nothing for half a minute.)
     TBool page = strncmp(entry.iName, "Chrome_InProcRe", 15) == 0;
     if (page && gScrolling) { thread.Close(); return; }
-    if (nice > -10 && gFilmPlays && Feeds(entry.iName)) nice = -8, page = EFalse;
+    if (gPageFirst && nice > -8 && Pages(entry.iName)) { thread.SetPriority(page ? EPriorityNormal : EPriorityLess); thread.Close(); return; }
     thread.SetPriority(nice <= -10 ? EPriorityNormal : nice <= -8 && !page ? EPriorityLess : EPriorityMuchLess);
     thread.Close();
     }

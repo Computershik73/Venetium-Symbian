@@ -414,3 +414,39 @@ index b96f2314..2b5f72e1 100644
    if (incremental_marking()->IsMajorMarking() &&
        !AllocationLimitOvershotByLargeMargin()) {
      // Allocate a new page during full GC incremental marking to avoid
+diff --git a/v8/src/heap/heap.cc b/v8/src/heap/heap.cc
+index 2b5f72e1..e25694ce 100644
+--- a/v8/src/heap/heap.cc
++++ b/v8/src/heap/heap.cc
+@@ -1393,8 +1393,13 @@ uint64_t Heap::external_memory_limit_for_interrupt() {
+ }
+ 
+ uint64_t Heap::external_memory_soft_limit() {
++#if defined(VENETIUM_SYMBIAN)
++  // (AllocateExternalBackingStore.)
++  return limits()->external_memory_low_since_last_gc() + 8 * MB;
++#else
+   return limits()->external_memory_low_since_last_gc() +
+          kExternalAllocationSoftLimit;
++#endif
+ }
+ 
+ Heap::DevToolsTraceEventScope::DevToolsTraceEventScope(Heap* heap,
+@@ -2881,9 +2886,15 @@ void* Heap::AllocateExternalBackingStore(
+   }
+   if (!always_allocate() && new_space()) {
+     size_t new_space_backing_store_bytes = YoungExternalMemoryBytes();
++#if defined(VENETIUM_SYMBIAN)
++    // (Players join what they fetch, and leave a copy behind at each step: 20 MB
++    // in 50 s at vk.ru, a sixth of what an E7 has. The usual limit is 64 MB.)
++    const size_t most = 4 * MB;
++#else
++    const size_t most = 2 * DefaultMaxSemiSpaceSize(physical_memory());
++#endif
+     if ((!incremental_marking()->IsMajorMarking()) &&
+-        new_space_backing_store_bytes >=
+-            2 * DefaultMaxSemiSpaceSize(physical_memory()) &&
++        new_space_backing_store_bytes >= most &&
+         new_space_backing_store_bytes >= byte_length) {
+       // Performing a young generation GC amortizes over the allocated backing
+       // store bytes and may free enough external bytes for this allocation.

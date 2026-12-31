@@ -2928,3 +2928,529 @@ index f3d3a058..dcfdac6a 100644
    bool canvas_is_old_ = false;  // the last one was: the canvas does not have it
  #endif
  
+diff --git a/media/filters/audio_renderer_algorithm.cc b/media/filters/audio_renderer_algorithm.cc
+index aff419ad..5522fe0f 100644
+--- a/media/filters/audio_renderer_algorithm.cc
++++ b/media/filters/audio_renderer_algorithm.cc
+@@ -62,15 +62,25 @@ constexpr base::TimeDelta kWsolaSearchInterval = base::Milliseconds(30);
+ constexpr base::TimeDelta kMaxCapacity = base::Seconds(3);
+ 
+ // The minimum size for the |audio_buffer_|. Arbitrarily determined.
++#if defined(VENETIUM_SYMBIAN)
++// One slow processor: a page's script, or code that comes from the flash, holds the sound
++// up for longer than 200 ms; each time the film stops, and the clock with it.
++constexpr base::TimeDelta kStartingCapacity = base::Milliseconds(1000);
++#else
+ constexpr base::TimeDelta kStartingCapacity = base::Milliseconds(200);
++#endif
+ 
+ // The minimum size for the |audio_buffer_| for encrypted streams.
+ // Set this to be larger than |kStartingCapacity| because the performance of
+ // encrypted playback is always worse than clear playback, due to decryption and
+ // potentially IPC overhead. For the context, see https://crbug.com/403462,
+ // https://crbug.com/718161 and https://crbug.com/879970.
++#if defined(VENETIUM_SYMBIAN)
++constexpr base::TimeDelta kStartingCapacityForEncrypted = kStartingCapacity;
++#else
+ constexpr base::TimeDelta kStartingCapacityForEncrypted =
+     base::Milliseconds(500);
++#endif
+ 
+ AudioRendererAlgorithm::AudioRendererAlgorithm(MediaLog* media_log)
+     : AudioRendererAlgorithm(
+diff --git a/media/renderers/audio_renderer_impl.cc b/media/renderers/audio_renderer_impl.cc
+index dc1bc307..dcd19e94 100644
+--- a/media/renderers/audio_renderer_impl.cc
++++ b/media/renderers/audio_renderer_impl.cc
+@@ -1485,6 +1485,23 @@ int AudioRendererImpl::Render(base::TimeDelta delay,
+                              frames_requested, frames_delayed,
+                              effective_playback_rate);
+ 
++#if defined(VENETIUM_SYMBIAN)
++    // How much of what is heard is the film's, and how much is ahead of it.
++    static int64_t vs_asked = 0, vs_got = 0, vs_ahead = 0, vs_times = 0, vs_dry = 0;
++    vs_asked += frames_requested;
++    vs_got += frames_written;
++    vs_ahead += algorithm_->BufferedFrames();
++    vs_dry += frames_written < frames_requested;
++    if (++vs_times == 256) {
++      const int64_t rate = audio_parameters_.sample_rate();
++      LOG(WARNING) << "vi: sound: of " << vs_asked * 1000 / rate << " ms "
++                   << vs_got * 1000 / rate << " were the film's; "
++                   << vs_ahead * 1000 / rate / vs_times << " ms ahead of "
++                   << algorithm_->QueuePlaybackThreshold() * 1000 / rate
++                   << "; short " << vs_dry << " times";
++      vs_asked = vs_got = vs_ahead = vs_times = vs_dry = 0;
++    }
++#endif
+     if (CanRead_Locked()) {
+       task_runner_->PostTask(FROM_HERE,
+                              base::BindOnce(&AudioRendererImpl::AttemptRead,
+diff --git a/media/renderers/video_resource_updater.cc b/media/renderers/video_resource_updater.cc
+index 73dcd6cc..0d993abc 100644
+--- a/media/renderers/video_resource_updater.cc
++++ b/media/renderers/video_resource_updater.cc
+@@ -441,6 +441,11 @@ class VideoResourceUpdater::FrameResource {
+ 
+   ~FrameResource() {
+     DCHECK(shared_image_);
++#if defined(VENETIUM_SYMBIAN)
++    if (film_number_) {
++      venetium::FilmPictures::Get().Remove(film_number_);
++    }
++#endif
+     shared_image_->UpdateDestructionSyncToken(sync_token_);
+   }
+ 
+@@ -471,6 +476,11 @@ class VideoResourceUpdater::FrameResource {
+     sync_token_ = sync_token;
+   }
+ 
++#if defined(VENETIUM_SYMBIAN)
++  // The film's picture that this memory names (vs_film_pixels.h).
++  uint32_t* film_number() { return &film_number_; }
++#endif
++
+   // Only called for a software resource.
+   SkPixmap pixmap() {
+     CHECK(is_software());
+@@ -497,6 +507,9 @@ class VideoResourceUpdater::FrameResource {
+  private:
+   const uint32_t id_;
+   const bool is_software_;
++#if defined(VENETIUM_SYMBIAN)
++  uint32_t film_number_ = 0;
++#endif
+ 
+   // The number of times this resource has been imported vs number of times this
+   // resource has returned.
+@@ -920,7 +933,10 @@ namespace {
+ 
+ // The planes as they are, for the graphics chip (vs_film_pixels.h). Without one:
+ // in one pass, not by way of Skia's picture of it.
+-bool TransferFilm(const VideoFrame& frame, const SkPixmap& to) {
++bool TransferFilm(const scoped_refptr<VideoFrame>& video_frame,
++                  const SkPixmap& to,
++                  uint32_t* number) {
++  const VideoFrame& frame = *video_frame;
+   if (frame.format() != PIXEL_FORMAT_I420 || !to.addr()) {
+     return false;
+   }
+@@ -940,24 +956,35 @@ bool TransferFilm(const VideoFrame& frame, const SkPixmap& to) {
+         PaintCanvasVideoRenderer::kFilterNone, /*disable_threading=*/true);
+     return true;
+   }
+-  auto* head = static_cast<venetium::FilmPixels*>(to.writable_addr());
+-  UNSAFE_TODO(memcpy(head->mark, venetium::kFilmMark, sizeof head->mark));
+-  head->width = width;
+-  head->height = height;
+-  head->stride = (width + 7) & ~7;
++  const base::TimeTicks began = base::TimeTicks::Now();
++  auto& pictures = venetium::FilmPictures::Get();
++  scoped_refptr<venetium::FilmPicture> picture =
++      *number ? pictures.Find(*number) : nullptr;
++  if (!picture) {
++    picture = base::MakeRefCounted<venetium::FilmPicture>();
++    *number = pictures.Add(picture);
++  }
++  picture->planes = {frame.data(VideoFrame::Plane::kY),
++                     frame.data(VideoFrame::Plane::kU),
++                     frame.data(VideoFrame::Plane::kV)};
++  picture->strides = {static_cast<int>(frame.stride(VideoFrame::Plane::kY)),
++                      static_cast<int>(frame.stride(VideoFrame::Plane::kU)),
++                      static_cast<int>(frame.stride(VideoFrame::Plane::kV))};
++  picture->width = width;
++  picture->height = height;
+   const gfx::ColorSpace colors = frame.ColorSpace();
+-  head->kind =
++  picture->kind =
+       (colors.GetMatrixID() == gfx::ColorSpace::MatrixID::BT709 ? 1 : 0) |
+       (colors.GetRangeID() == gfx::ColorSpace::RangeID::FULL ? 2 : 0);
+-  const base::TimeTicks began = base::TimeTicks::Now();
+-  libyuv::I420Copy(
+-      frame.data(VideoFrame::Plane::kY), frame.stride(VideoFrame::Plane::kY),
+-      frame.data(VideoFrame::Plane::kU), frame.stride(VideoFrame::Plane::kU),
+-      frame.data(VideoFrame::Plane::kV), frame.stride(VideoFrame::Plane::kV),
+-      const_cast<uint8_t*>(venetium::FilmPlane(head, 0)), head->stride,
+-      const_cast<uint8_t*>(venetium::FilmPlane(head, 1)), head->stride / 2,
+-      const_cast<uint8_t*>(venetium::FilmPlane(head, 2)), head->stride / 2,
+-      width, height);
++  picture->number = venetium::FilmPicture::Next();
++  // (The one before goes back to its decoder only now.)
++  picture->frame = base::ScopedClosureRunner(
++      base::BindOnce([](scoped_refptr<VideoFrame>) {}, video_frame));
++  auto to_chip = venetium::g_film_to_chip.load();
++  picture->there = to_chip && to_chip(*picture);
++  auto* head = static_cast<venetium::FilmPixels*>(to.writable_addr());
++  UNSAFE_TODO(memcpy(head->mark, venetium::kFilmMark, sizeof head->mark));
++  head->picture = *number;
+   venetium::g_film_times.kept++;
+   venetium::g_film_times.kept_us += static_cast<int>(
+       (base::TimeTicks::Now() - began).InMicroseconds());
+@@ -967,6 +994,7 @@ bool TransferFilm(const VideoFrame& frame, const SkPixmap& to) {
+ }  // namespace
+ #endif
+ 
++
+ void VideoResourceUpdater::TransferRGBPixelsToPaintCanvas(
+     scoped_refptr<VideoFrame> video_frame,
+     FrameResource* software_resource) {
+@@ -977,7 +1005,8 @@ void VideoResourceUpdater::TransferRGBPixelsToPaintCanvas(
+   CHECK(software_resource->is_software());
+   DCHECK_EQ(software_resource->format(), viz::SinglePlaneFormat::kBGRA_8888);
+ #if defined(VENETIUM_SYMBIAN)
+-  if (TransferFilm(*video_frame, software_resource->pixmap())) {
++  if (TransferFilm(video_frame, software_resource->pixmap(),
++                   software_resource->film_number())) {
+     return;
+   }
+ #endif
+diff --git a/components/viz/service/display/frame_interval_matchers.cc b/components/viz/service/display/frame_interval_matchers.cc
+index 4951232f..da8e9b23 100644
+--- a/components/viz/service/display/frame_interval_matchers.cc
++++ b/components/viz/service/display/frame_interval_matchers.cc
+@@ -80,6 +80,20 @@ std::optional<FrameIntervalMatcher::Result> MatchContentIntervalType(
+                 best_interval = supported_interval;
+               }
+             }
++#if defined(VENETIUM_SYMBIAN)
++            // 25 pictures a second fit in no beat of this screen. At the
++            // shortest three threads woke 60 times a second for them, a tenth
++            // of the processor; at 30 all of them are shown just as well.
++            if (!best_interval) {
++              for (auto supported_interval :
++                   fixed_interval_settings.supported_intervals) {
++                if (supported_interval <= content_interval.value() &&
++                    (!best_interval || supported_interval > best_interval)) {
++                  best_interval = supported_interval;
++                }
++              }
++            }
++#endif
+             return best_interval.value_or(
+                 fixed_interval_settings.default_interval);
+           },
+diff --git a/components/viz/service/display/software_renderer.cc b/components/viz/service/display/software_renderer.cc
+index 8e24aa15..f7e44bf0 100644
+--- a/components/viz/service/display/software_renderer.cc
++++ b/components/viz/service/display/software_renderer.cc
+@@ -100,6 +100,9 @@ uint64_t ScreenKey(ResourceId id) {
+ uint64_t ScreenKey(AggregatedRenderPassId id) {
+   return uint64_t{1} << 40 | id.GetUnsafeValue();
+ }
++uint64_t FilteredKey(AggregatedRenderPassId id) {
++  return uint64_t{1} << 41 | id.GetUnsafeValue();
++}
+ #endif
+ 
+ class AnimatedImagesProvider : public cc::ImageProvider {
+@@ -164,9 +167,35 @@ void SoftwareRenderer::BeginDrawingFrame() {
+         own_on_screen_ && (pass.get() == current_frame()->root_render_pass ||
+                            !WhyNotOnScreen(pass.get()));
+   }
+-  if (!own_on_screen_ && screen_) {
++  // The processor draws what has a filter: it cannot if that has within it what
++  // the chip has.
++  filtered_.clear();
++  for (const auto& pass : *current_frame()->render_passes_in_draw_order) {
++    for (const DrawQuad* quad : pass->quad_list) {
++      if (quad->material == DrawQuad::Material::kAggregatedRenderPass) {
++        const auto* own = AggregatedRenderPassDrawQuad::MaterialCast(quad);
++        if (!own->filters.IsEmpty()) {
++          filtered_.insert(own->render_pass_id);
++        }
++      }
++    }
++  }
++  for (const auto& pass : *current_frame()->render_passes_in_draw_order) {
++    if (!filtered_.contains(pass->id)) {
++      continue;
++    }
++    for (const DrawQuad* quad : pass->quad_list) {
++      own_on_screen_ =
++          own_on_screen_ &&
++          quad->material != DrawQuad::Material::kAggregatedRenderPass;
++    }
++  }
++  if (screen_) {
+     // The processor goes on with those the chip has.
+     for (auto& [id, own] : render_pass_bitmaps_) {
++      if (own_on_screen_ && !filtered_.contains(id)) {
++        continue;
++      }
+       SkPixmap pixels;
+       if (screen_->HasOwn(ScreenKey(id)) && own.bitmap.peekPixels(&pixels)) {
+         screen_->TakeOwn(ScreenKey(id), pixels);
+@@ -321,7 +350,8 @@ void SoftwareRenderer::BeginDrawingRenderPass(
+     auto& own = render_pass_bitmaps_.at(render_pass->id);
+     SkPixmap pixels;
+     own.bitmap.peekPixels(&pixels);
+-    own_begun_ = own_on_screen_ &&
++    own.filtered.reset();
++    own_begun_ = own_on_screen_ && !filtered_.contains(render_pass->id) &&
+                  screen_->BeginOwn(ScreenKey(render_pass->id),
+                                    gfx::Size(pixels.width(), pixels.height()),
+                                    own.by_processor ? &pixels : nullptr);
+@@ -532,9 +562,6 @@ const char* SoftwareRenderer::WhyNotOnScreen(const AggregatedRenderPass* root) {
+       }
+       case DrawQuad::Material::kAggregatedRenderPass: {
+         const auto* pass = AggregatedRenderPassDrawQuad::MaterialCast(quad);
+-        if (!pass->filters.IsEmpty()) {
+-          return "a filter";
+-        }
+         if (!pass->backdrop_filters.IsEmpty() || pass->mask_resource_id()) {
+           return "a mask or a filtered backdrop";
+         }
+@@ -632,6 +659,10 @@ void SoftwareRenderer::DrawQuadOnScreen(const DrawQuad* quad) {
+     }
+     case DrawQuad::Material::kAggregatedRenderPass: {
+       const auto* pass = AggregatedRenderPassDrawQuad::MaterialCast(quad);
++      if (!pass->filters.IsEmpty()) {
++        DrawFilteredOnScreen(pass, transform, smooth);
++        break;
++      }
+       const auto it = render_pass_bitmaps_.find(pass->render_pass_id);
+       SkPixmap pixels;
+       if (it == render_pass_bitmaps_.end() ||
+@@ -660,6 +691,49 @@ void SoftwareRenderer::DrawQuadOnScreen(const DrawQuad* quad) {
+       break;
+   }
+ }
++
++// (A shadow under a player's button had the processor draw all of every frame of
++// its film: 5 pictures a second instead of 25 at rutube.ru.)
++void SoftwareRenderer::DrawFilteredOnScreen(
++    const AggregatedRenderPassDrawQuad* quad,
++    const gfx::Transform& transform,
++    bool smooth) {
++  const auto it = render_pass_bitmaps_.find(quad->render_pass_id);
++  if (it == render_pass_bitmaps_.end()) {
++    return;
++  }
++  RenderPassBitmapBacking& own = it->second;
++  const uint64_t key = FilteredKey(quad->render_pass_id);
++  if (!own.filtered || own.filters != quad->filters ||
++      own.filters_scale != quad->filters_scale ||
++      own.filters_from != quad->rect) {
++    venetium::Screen::Forget(key);
++    own.filtered.reset();
++    own.filters = quad->filters;
++    own.filters_scale = quad->filters_scale;
++    own.filters_from = quad->rect;
++    auto paint_filter =
++        cc::RenderSurfaceFilters::BuildImageFilter(quad->filters);
++    if (paint_filter && paint_filter->cached_sk_filter_) {
++      own.filtered = ApplyImageFilter(paint_filter->cached_sk_filter_.get(),
++                                      quad, own.bitmap,
++                                      /*offset_expanded_bounds=*/true,
++                                      &own.filtered_rect);
++    }
++    if (!own.filtered) {
++      own.filtered = own.bitmap.asImage();
++      own.filtered_rect = gfx::RectToSkIRect(quad->rect);
++    }
++  }
++  SkPixmap pixels;
++  if (own.filtered_rect.isEmpty() || !own.filtered->peekPixels(&pixels)) {
++    return;
++  }
++  screen_->DrawPixels(transform,
++                      gfx::RectF(gfx::SkIRectToRect(own.filtered_rect)), key,
++                      pixels, gfx::RectF(pixels.width(), pixels.height()),
++                      quad->shared_quad_state->opacity, /*blend=*/true, smooth);
++}
+ #endif  // defined(VENETIUM_SYMBIAN)
+ 
+ void SoftwareRenderer::DrawDebugBorderQuad(const DebugBorderDrawQuad* quad) {
+@@ -1452,6 +1526,7 @@ void SoftwareRenderer::UpdateRenderPassTextures(
+ #if defined(VENETIUM_SYMBIAN)
+   for (const AggregatedRenderPassId& id : passes_to_delete) {
+     venetium::Screen::Forget(ScreenKey(id));
++    venetium::Screen::Forget(FilteredKey(id));
+   }
+ #endif
+ }
+diff --git a/components/viz/service/display/software_renderer.h b/components/viz/service/display/software_renderer.h
+index dcfdac6a..b0c2fd48 100644
+--- a/components/viz/service/display/software_renderer.h
++++ b/components/viz/service/display/software_renderer.h
+@@ -17,6 +17,9 @@
+ #include "ui/latency/latency_info.h"
+ 
+ #if defined(VENETIUM_SYMBIAN)
++#include "base/containers/flat_set.h"
++#include "cc/paint/filter_operations.h"
++#include "third_party/skia/include/core/SkImage.h"
+ #include "venetium_symbian/shell/vs_screen.h"
+ #endif
+ 
+@@ -84,6 +87,12 @@ class VIZ_SERVICE_EXPORT SoftwareRenderer : public DirectRenderer {
+     SkBitmap bitmap;
+ #if defined(VENETIUM_SYMBIAN)
+     bool by_processor = false;  // what is in it was drawn there
++    // What a filter made of it (DrawFilteredOnScreen), and of which.
++    sk_sp<SkImage> filtered;
++    SkIRect filtered_rect = {};
++    cc::FilterOperations filters;
++    gfx::Vector2dF filters_scale;
++    gfx::Rect filters_from;
+ #endif
+     gfx::Rect drawn_rect;
+   };
+@@ -128,11 +137,18 @@ class VIZ_SERVICE_EXPORT SoftwareRenderer : public DirectRenderer {
+   bool ScreenCanDrawFrame();
+   const char* WhyNotOnScreen(const AggregatedRenderPass* root);
+   void DrawQuadOnScreen(const DrawQuad* quad);
++  // A picture within the frame that has a filter: the processor draws it and
++  // the filter, the chip all around it.
++  void DrawFilteredOnScreen(const AggregatedRenderPassDrawQuad* quad,
++                            const gfx::Transform& transform,
++                            bool smooth);
+ 
+   std::unique_ptr<venetium::Screen> screen_;
+   bool on_screen_ = false;      // this frame is drawn by the chip
+   bool own_on_screen_ = false;  // the pictures within the frame too
+   bool own_begun_ = false;      // one of them is drawn there now
++  // Which of them have a filter.
++  base::flat_set<AggregatedRenderPassId> filtered_;
+   bool canvas_is_old_ = false;  // the last one was: the canvas does not have it
+ #endif
+ 
+diff --git a/media/base/demuxer_memory_limit_default.cc b/media/base/demuxer_memory_limit_default.cc
+index 422506b5..bb271587 100644
+--- a/media/base/demuxer_memory_limit_default.cc
++++ b/media/base/demuxer_memory_limit_default.cc
+@@ -8,8 +8,22 @@
+ 
+ namespace media {
+ 
++#if defined(VENETIUM_SYMBIAN)
++// Players leave what was seen where it is until this is full. With 30 MB of it
++// a phone of 256 had no room left for the engine's own code, fetched that from
++// the flash again and again, and the film stood still the oftener the longer it
++// went on. This is 50 s of 360p, 20 s of 720p.
++constexpr base::ByteCount kAudioMost = base::KiB(1280);
++constexpr base::ByteCount kVideoMost = base::MiB(5);
++#endif
++
+ base::ByteCount GetDemuxerStreamAudioMemoryLimit(
+     const AudioDecoderConfig* /*audio_config*/) {
++#if defined(VENETIUM_SYMBIAN)
++  if (base::SysInfo::AmountOfTotalPhysicalMemory().InBytes() < 400 << 20) {
++    return kAudioMost;
++  }
++#endif
+   return base::SysInfo::IsLowEndDevice()
+              ? internal::kDemuxerStreamAudioMemoryLimitLow
+              : internal::kDemuxerStreamAudioMemoryLimitDefault;
+@@ -18,6 +32,11 @@ base::ByteCount GetDemuxerStreamAudioMemoryLimit(
+ base::ByteCount GetDemuxerStreamVideoMemoryLimit(
+     DemuxerType /*demuxer_type*/,
+     const VideoDecoderConfig* /*video_config*/) {
++#if defined(VENETIUM_SYMBIAN)
++  if (base::SysInfo::AmountOfTotalPhysicalMemory().InBytes() < 400 << 20) {
++    return kVideoMost;
++  }
++#endif
+   return base::SysInfo::IsLowEndDevice()
+              ? internal::kDemuxerStreamVideoMemoryLimitLow
+              : internal::kDemuxerStreamVideoMemoryLimitDefault;
+diff --git a/media/filters/chunk_demuxer.cc b/media/filters/chunk_demuxer.cc
+index d8c17f48..4c13deac 100644
+--- a/media/filters/chunk_demuxer.cc
++++ b/media/filters/chunk_demuxer.cc
+@@ -29,6 +29,9 @@
+ #include "media/filters/source_buffer_stream.h"
+ #include "media/filters/stream_parser_factory.h"
+ #include "third_party/perfetto/include/perfetto/tracing/track.h"
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/media/vs_film_stock.h"
++#endif
+ 
+ namespace {
+ 
+@@ -388,6 +391,22 @@ void ChunkDemuxerStream::CompletePendingReadIfPossible_Locked() {
+   // Other cases are kOk and just return the buffers.
+   DCHECK(!buffers.empty());
+   requested_buffer_count_ = 0;
++#if defined(VENETIUM_SYMBIAN)
++  static int reads = 0;
++  if (type_ == VIDEO && !buffers.front()->end_of_stream() &&
++      ++reads % 20 == 0) {
++    const base::TimeDelta at = buffers.front()->timestamp();
++    const Ranges<base::TimeDelta> ranges = stream_->GetBufferedTime();
++    for (size_t i = 0; i < ranges.size(); ++i) {
++      if (at + base::Milliseconds(100) >= ranges.start(i) &&
++          at <= ranges.end(i)) {
++        venetium::FilmStock::Tell(stream_->is_end_of_stream()
++                                      ? base::Hours(1)
++                                      : ranges.end(i) - at);
++      }
++    }
++  }
++#endif
+   std::move(read_cb_).Run(kOk, std::move(buffers));
+ }
+ 
+diff --git a/media/filters/source_buffer_stream.h b/media/filters/source_buffer_stream.h
+index f89ac7bf..6f2d06b5 100644
+--- a/media/filters/source_buffer_stream.h
++++ b/media/filters/source_buffer_stream.h
+@@ -130,6 +130,8 @@ class MEDIA_EXPORT SourceBufferStream {
+   // buffered.
+   base::TimeDelta GetHighestPresentationTimestamp() const;
+ 
++  bool is_end_of_stream() const { return end_of_stream_; }
++
+   // Returns the duration of the buffered ranges, which is equivalent
+   // to the end timestamp of the last buffered range. If no data is buffered
+   // then base::TimeDelta() is returned.
+diff --git a/third_party/blink/common/frame/user_activation_state.cc b/third_party/blink/common/frame/user_activation_state.cc
+index ad85a074..4fa9a709 100644
+--- a/third_party/blink/common/frame/user_activation_state.cc
++++ b/third_party/blink/common/frame/user_activation_state.cc
+@@ -100,7 +100,13 @@ void UserActivationState::RecordPreconsumptionUma() const {
+ }
+ 
+ void UserActivationState::ActivateTransientState() {
++#if defined(VENETIUM_SYMBIAN)
++  // (A page under a film takes seconds to answer a tap on one slow processor:
++  // "whole screen" came too late.)
++  transient_state_expiry_time_ = base::TimeTicks::Now() + base::Seconds(10);
++#else
+   transient_state_expiry_time_ = base::TimeTicks::Now() + kActivationLifespan;
++#endif
+ }
+ 
+ void UserActivationState::DeactivateTransientState() {
+diff --git a/third_party/blink/renderer/core/html/media/html_media_element.cc b/third_party/blink/renderer/core/html/media/html_media_element.cc
+index 874e9cb7..bc07ab34 100644
+--- a/third_party/blink/renderer/core/html/media/html_media_element.cc
++++ b/third_party/blink/renderer/core/html/media/html_media_element.cc
+@@ -2007,7 +2007,11 @@ void HTMLMediaElement::StartProgressEventTimer() {
+ 
+   previous_progress_time_ = base::ElapsedTimer();
+   // 350ms is not magic, it is in the spec!
++#if defined(VENETIUM_SYMBIAN)
++  progress_event_timer_.StartRepeating(base::Seconds(1));
++#else
+   progress_event_timer_.StartRepeating(base::Milliseconds(350));
++#endif
+ }
+ 
+ void HTMLMediaElement::WaitForSourceChange() {
+@@ -3456,8 +3460,14 @@ double HTMLMediaElement::EffectiveMediaVolume() const {
+ 
+ // The spec says to fire periodic timeupdate events (those sent while playing)
+ // every "15 to 250ms", we choose the slowest frequency
++#if defined(VENETIUM_SYMBIAN)
++// (The rate is to follow what the page does with it, says the standard: 100 ms
++// each at rutube.ru, near half of what an ARM11 has left beside a film.)
++static const base::TimeDelta kMaxTimeupdateEventFrequency = base::Seconds(1);
++#else
+ static const base::TimeDelta kMaxTimeupdateEventFrequency =
+     base::Milliseconds(250);
++#endif
+ 
+ void HTMLMediaElement::StartPlaybackProgressTimer() {
+   if (playback_progress_timer_.IsActive())

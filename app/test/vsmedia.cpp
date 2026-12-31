@@ -15,10 +15,17 @@
 #include <mmf/server/sounddevice.h>
 #include <string.h>
 #include <w32std.h>
+#include <graphics/surface.h>
+#include <mmf/common/mmfvideo.h>
+#include <coemain.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 
+#include "../../engine/venetium_symbian/media/vs_film_copy.h"
+
+static TInt gCopies;   // (0: none; 1: as the engine does)
+static venetium::FilmCopy gCopy;
 static RFs gFs;
 static RFile gLog;
 static void Say(TRefByValue<const TDesC8> aFormat, ...)
@@ -58,6 +65,9 @@ static TInt gTimes[2000], gTimesCount, gNoWait;   // (when each of the film's pi
 static TInt gStamps;   // (which way it is told when a picture is to be seen)
 static TInt gPace;   // (one picture in so many ms)
 static TInt gAhead, gNoEnd;   // (how many it may have that did not come out yet)
+static TInt gLevel = -1;   // (how much it leaves out)
+static TSize gTo(640, 360);
+static TInt gScale;   // (1: made smaller by the chip, told before the output; 2: after the header)
 static TInt gWay, gUnits;   // (which way it is asked for; how much of the film)
 
 class CFilm : public CTimer, public MMMFDevVideoPlayObserver
@@ -107,9 +117,11 @@ public:
                 else Say(_L8("    output %d: kind %x, %x"), i, f.iDataFormat, f.iRgbFormat);
                 }
         if (gWay == 6) Header(unit);
+        if (gScale == 1) Smaller();
         TRAPD(o, iPlay->SetOutputFormatL(iDevice, formats[Max(0, chosen)]));
         if (o) Say(_L8("    the output: %d"), o);
         if (gWay == 7) Header(unit);
+        if (gScale == 2) Smaller();
         formats.Close();
         iPlay->SynchronizeDecoding(EFalse);
         TRAPD(d, iPlay->SetVideoDestScreenL(gWay == 4));
@@ -148,6 +160,12 @@ public:
         delete iPlay; iPlay = NULL; iReady = EFalse;
         }
 private:
+    void Smaller()
+        {
+        TRAPD(t, iPlay->SetPostProcessTypesL(iDevice, EPpScale));
+        TRAPD(z, iPlay->SetScaleOptionsL(iDevice, gTo, gLevel != -2));
+        Say(_L8("    smaller: %d, %d"), t, z);
+        }
     void Header(TInt aSize)
         {
         TVideoInputBuffer b;
@@ -219,7 +237,19 @@ private:
                 {
                 static TUint8 to[1280 * 720 * 2];
                 TUint32 from = User::FastCounter();
-                Mem::Copy(to, picture->iData.iRawData->Ptr(), Min(picture->iData.iRawData->Length(), (TInt)sizeof to));
+                const TInt w = picture->iData.iDataSize.iWidth, h = picture->iData.iDataSize.iHeight;
+                const TUint8* p = picture->iData.iRawData->Ptr();
+                const venetium::FilmCopy::Less less = venetium::FilmCopy::LessFor(w);
+                const TInt tw = venetium::FilmCopy::Size(w, less), th = venetium::FilmCopy::Size(h, less), ts = (tw + 31) & ~31;
+                TUint8* t = (TUint8*)(((TUint)to + 31) & ~31);
+                if (gCopies == 11) for (TInt o = 0; o < w * h * 3 / 2; o += 1280) venetium::FilmCopy::Burst(t, p + o, 1280);
+                else if (gCopies == 12) for (TInt o = 0; o < w * h * 3 / 2; o += 1280) Mem::Copy(t, p + o, 1280);
+                else if (gCopies)
+                    {
+                    gCopy.Plane(p, w, w, h, t, ts, tw, th, less);
+                    gCopy.Plane(p + w * h, w / 2, w / 2, h / 2, t + ts * th, ts / 2, tw / 2, th / 2, less);
+                    gCopy.Plane(p + w * h * 5 / 4, w / 2, w / 2, h / 2, t + ts * th * 5 / 4, ts / 2, tw / 2, th / 2, less);
+                    }
                 iCopy += (TInt)((TInt64)(User::FastCounter() - from) * 1000000 / 32768);
                 }
             if (!iOut++)
@@ -416,38 +446,112 @@ static void WaysL()
     CFilm* film = new (ELeave) CFilm;
     CleanupStack::PushL(film);
     eglInitialize(eglGetDisplay(EGL_DEFAULT_DISPLAY), NULL, NULL);
-    static const struct { const TText* iFile; const char* iMime; TInt iPace, iStamps; const char* iName; } KWays[] = {
-        {(const TText*)L"E:\\VenetiumTest\\r3", "video/H264; profile-level-id=4D401E", 0, 0, "main with B, not to be put in order"},
-        {(const TText*)L"E:\\VenetiumTest\\r6", "video/H264; profile-level-id=64401E", 0, 0, "high with B, not to be put in order"},
-        {(const TText*)L"E:\\VenetiumTest\\rf", "video/H264; profile-level-id=4D401E", 0, 0, "the film, not to be put in order"}};
-    gUnits = 250; gWay = 7; gNoEnd = 1;
+    static const struct { TInt iLevel, iCount, iMost, iAhead, iWidth, iHeight; const char* iName; } KWays[] = {
+        {-1, 0, 0, 10, 640, 360, "640x360"}, {-1, 0, 0, 10, 544, 306, "544x306"}, {-1, 0, 0, 10, 480, 270, "480x270"}};
+    gUnits = 170; gWay = 7; gNoEnd = 1; gScale = 2; gCopies = 0; gStamps = 0;
     for (TUint t = 0; t < sizeof KWays / sizeof *KWays; t++)
         {
-        TPtrC8 name((const TUint8*)KWays[t].iName), mime((const TUint8*)KWays[t].iMime);
-        TFileName path; path = TPtrC(KWays[t].iFile); path.Append(_L(".pts"));
-        gTimesCount = 0; gPace = KWays[t].iPace; gStamps = KWays[t].iStamps;
-        RFile times;
-        if (times.Open(gFs, path, EFileRead) == KErrNone)
-            {
-            static TBuf8<16000> text;
-            times.Read(text);
-            times.Close();
-            TLex8 lex(text);
-            while (gTimesCount < 2000 && (lex.SkipSpace(), lex.Val(gTimes[gTimesCount]) == KErrNone)) gTimesCount++;
-            }
-        path = TPtrC(KWays[t].iFile); path.Append(_L(".h264"));
+        TPtrC8 name((const TUint8*)KWays[t].iName);
+        gLevel = KWays[t].iLevel; gCount = KWays[t].iCount; gMost = KWays[t].iMost; gAhead = KWays[t].iAhead; gTo.SetSize(KWays[t].iWidth, KWays[t].iHeight);
+        gTimesCount = 0; gPace = 0;
         Say(_L8("--- %S"), &name);
-        TRAPD(e, film->PlayL(TUid::Uid(0x10204c21), path, mime, 0));
+        TRAPD(e, film->PlayL(TUid::Uid(0x10204c21), _L("E:\\VenetiumTest\\q720.h264"), _L8("video/H264; profile-level-id=64401F"), 0));
         if (e) Say(_L8("    -> leaves with %d"), e);
         }
     ChipSays("at last");
     CleanupStack::PopAndDestroy(film);
     }
 
+// ---- (A film straight to the screen: the E7's decoder does not do that, SetVideoDestScreenL gives -5, and it has no
+// surfaces to give: its CustomInterface() knows 0x10283231 and 0x1028264b alone. NumComplexityLevels() ends the program.)
+
+// ---- a picture given by another thread: must it wait for the chip? -----------------------------------------------------
+struct TFill
+    {
+    EGLDisplay iDisplay; EGLConfig iConfig; EGLContext iDraws, iFills; EGLSurface iDrawn, iHidden;
+    RSemaphore iGo, iDone; GLuint iTextures[2]; TInt iWay, iAt; TUint8 iValue; TBool iOver; TInt iUs, iError;
+    };
+static TInt Filler(TAny* a)
+    {
+    TFill& f = *(TFill*)a;
+    if (!eglMakeCurrent(f.iDisplay, f.iHidden, f.iHidden, f.iFills)) f.iError = eglGetError();
+    glGenTextures(2, f.iTextures);
+    TUint8* p = new TUint8[640 * 360];
+    for (TInt i = 0; i < 2; i++)
+        {
+        glBindTexture(GL_TEXTURE_2D, f.iTextures[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, 640, 360, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, NULL);
+        }
+    glFinish();
+    f.iDone.Signal();
+    for (;;)
+        {
+        f.iGo.Wait();
+        if (f.iOver) break;
+        Mem::Fill(p, 640 * 360, f.iValue);
+        const TUint32 from = User::FastCounter();
+        glBindTexture(GL_TEXTURE_2D, f.iTextures[f.iAt]);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 360, GL_LUMINANCE, GL_UNSIGNED_BYTE, p);
+        if (f.iWay == 0) glFinish(); else if (f.iWay == 1) glFlush();
+        f.iUs += (TInt)((TInt64)(User::FastCounter() - from) * 1000000 / 32768);
+        // (Its memory is another picture's at once.)
+        Mem::Fill(p, 640 * 360, 7);
+        f.iDone.Signal();
+        }
+    eglMakeCurrent(f.iDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    delete[] p; eglReleaseThread();
+    return 0;
+    }
+static void FillL()
+    {
+    TFill f; Mem::FillZ(&f, sizeof f);
+    f.iDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(f.iDisplay, NULL, NULL);
+    static const EGLint wanted[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE};
+    EGLint n = 0; eglChooseConfig(f.iDisplay, wanted, &f.iConfig, 1, &n);
+    static const EGLint two[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}, large[] = {EGL_WIDTH, 360, EGL_HEIGHT, 640, EGL_NONE}, little[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+    f.iDraws = eglCreateContext(f.iDisplay, f.iConfig, EGL_NO_CONTEXT, two); f.iFills = eglCreateContext(f.iDisplay, f.iConfig, f.iDraws, two);
+    f.iDrawn = eglCreatePbufferSurface(f.iDisplay, f.iConfig, large); f.iHidden = eglCreatePbufferSurface(f.iDisplay, f.iConfig, little);
+    eglMakeCurrent(f.iDisplay, f.iDrawn, f.iDrawn, f.iDraws);
+    const char* texts[] = {"attribute vec4 p; varying mediump vec2 v; void main() { gl_Position = vec4(p.xy, 0.0, 1.0); v = p.xy * 0.5 + 0.5; }",
+        "precision mediump float; uniform sampler2D s; varying mediump vec2 v; void main() { gl_FragColor = vec4(texture2D(s, v).rgb, 1.0); }"};
+    GLuint program = glCreateProgram();
+    for (TInt i = 0; i < 2; i++) { GLuint s = glCreateShader(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER); glShaderSource(s, 1, &texts[i], NULL); glCompileShader(s); glAttachShader(program, s); }
+    glBindAttribLocation(program, 0, "p"); glLinkProgram(program); glUseProgram(program); glEnableVertexAttribArray(0);
+    static const GLfloat corners[] = {-1, -1, 1, -1, -1, 1, 1, 1}; glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, corners);
+    f.iGo.CreateLocal(0); f.iDone.CreateLocal(0);
+    RThread thread; User::LeaveIfError(thread.Create(_L("filler"), Filler, 0x4000, &User::Allocator(), &f)); thread.Resume();
+    f.iDone.Wait();
+    Say(_L8("filler: %x"), f.iError);
+    for (TInt way = 0; way < 3; way++)
+        for (TInt heavy = 0; heavy < 2; heavy++)
+            {
+            f.iWay = way; f.iUs = 0; TInt wrong = 0, first = 0; const TInt began = Ms();
+            for (TInt i = 0; i < 60; i++)
+                {
+                // The chip has much to do with the one before; and then with this one.
+                glBindTexture(GL_TEXTURE_2D, f.iTextures[(i + 1) & 1]);
+                for (TInt k = 0; k < (heavy ? 40 : 1); k++) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                glFlush();
+                f.iAt = i & 1; f.iValue = 20 + i * 37 % 200; f.iGo.Signal(); f.iDone.Wait();
+                glBindTexture(GL_TEXTURE_2D, f.iTextures[i & 1]);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                TUint8 got[4], got2[4];
+                glReadPixels(3, 3, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, got); glReadPixels(350, 630, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, got2);
+                if (Abs(got[0] - f.iValue) > 2 || Abs(got2[0] - f.iValue) > 2) { if (!wrong++) first = got[0] << 16 | got2[0] << 8 | f.iValue; }
+                }
+            Say(_L8("way %d (finish, flush, neither), the chip busy %d: %d us to give one, %d of 60 wrong (%x); all %d ms"), way, heavy, f.iUs / 60, wrong, first, Ms() - began);
+            }
+    f.iOver = ETrue; f.iGo.Signal(); TRequestStatus s; thread.Logon(s); User::WaitForRequest(s); thread.Close();
+    eglMakeCurrent(f.iDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglTerminate(f.iDisplay);
+    }
+
 static void AllL()
     {
     RFile only;
-    if (only.Open(gFs, _L("E:\\VenetiumTest\\beside"), EFileRead) == KErrNone) { only.Close(); TRAPD(b, WaysL()); Say(_L8("ways: %d"), b); return; }
+    if (only.Open(gFs, _L("E:\\VenetiumTest\\beside"), EFileRead) == KErrNone) { only.Close(); TRAPD(b, FillL(); WaysL()); Say(_L8("ways: %d"), b); return; }
     CTone* tone = new (ELeave) CTone;
     CleanupStack::PushL(tone);
     if (User::CommandLineLength()) { }

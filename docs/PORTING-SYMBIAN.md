@@ -180,9 +180,11 @@ phone's side turn all of it up and down.
 
 **Films** (`media/vs_film_decoder.cc`, `CVsFilm`): H.264 up to level 3.1 goes to the phone's own
 decoder (DevVideo; on an E7 the graphics chip, Broadcom BCM2727) and comes back as planes. Those
-are copied into the picture that viz knows (`shell/vs_film_pixels.h`), go to the chip as three
-textures, and a program there makes the colors and the size. FFmpeg is for what the phone will
-not have. VP9 and AV1 are off, so that sites with several kinds choose H.264.
+are copied out of its slow memory by whole rows (`media/vs_film_copy.h`), and the thread that
+shows films gives them to the chip as three textures, by a context of its own
+(`FilmToChip`); viz has only their number (`shell/vs_film_pixels.h`), and a program in the chip
+makes the colors and the size. FFmpeg is for what the phone will not have. VP9 and AV1 are off,
+so that sites with several kinds choose H.264.
 
 What that decoder wants, all of it found with `app/test/vsmedia.cpp` on an E7:
 
@@ -197,6 +199,9 @@ What that decoder wants, all of it found with `app/test/vsmedia.cpp` on an E7:
 - **Not to be stopped**: after `Stop()` and `Start()` nothing comes. After a seek it just goes on
   with the next key picture; what is left from before is known by its time.
 - **Another picture after the last**, which else stays inside: the last one again.
+- **To make large pictures smaller itself** (`EPpScale`, `SetScaleOptionsL`; `VsFilmFits`): that
+  costs it nothing, and there is less to give. 720p on an E7: 23 pictures a second as they are,
+  31 at 640x360, 38 at 544x306, 43 at 480x270. Straight to the screen it cannot.
 - There is **one** decoder for all films. A film that is to be seen takes it from one that rests,
   which begins again from its last key picture when it plays.
 
@@ -218,10 +223,37 @@ as the first thread's it went with it, and the code from under all the others.
 
 **A player that is a heavy page** (VK: 28 of 33 s its film stood still) had 6 s of film ahead, and
 fetched the next part for 12 to 16 s, all of it spent on reading memory back from the flash:
-that was the code's place, above. The rest was the order of threads: pictures come before the
-page that asks for more. When a film begins, and for 15 s after it had nothing, its page, the
-network and workers are as urgent as pictures (`VsFilmPlays`); always would cost a sixth of the
-pictures. Now it plays to its end, by itself without a stop.
+that was the code's place, above. The rest was the order of threads. Those of one priority take
+turns of 20 ms, and a picture calls the chip several times: beside a page's scripts it took
+160 ms to give one. So what shows pictures stands above the page; but no thread may stand above
+Symbian's own sound server, whose clock a film goes by, nor the page above the pool's threads,
+which send its requests and draw it (`vsk_port_thread_priority`). And who gives a picture to the
+chip must not wait for it (`Flush`, not `Finish`): that was to wait for the page's drawing too.
+
+**Beside a film an ARM11 has no rest at all**, and what stops a film is its page, which asks for
+the next part too late. What helped, all of it at vk.ru:
+
+- Memory, as code is read from the flash again where it is short: of a film 5 MB are kept, not
+  30 (`demuxer_memory_limit_default.cc`); V8 collects array buffers after 4 MB of new ones, not
+  64 (`Heap::AllocateExternalBackingStore`): a player left 20 MB of copies in 50 s.
+- Fewer pixels: a film in an upright screen comes from the decoder 360 wide (`VsFilmFits`), and
+  anew in another size when the phone is turned.
+- 30 beats a second for a film of 25 pictures, not 60 (`frame_interval_matchers.cc`); the film's
+  time is told to the page once a second, not four times (`html_media_element.cc`).
+- While less than 16 s of the film are there every second picture is passed over
+  (`media/vs_film_stock.h`), until there are 24.
+- 1 s of sound ahead (`audio_renderer_algorithm.cc`).
+- A touch puts the page first for 3 s (`VsPageFirst`): taps waited 5 to 8 s, and "whole screen" is
+  refused after 5 (10 here).
+- What has a filter, a shadow under a button, is drawn by the processor by itself, and no longer
+  all of the frame with it (`SoftwareRenderer::DrawFilteredOnScreen`, `tests/pages/filter.html`).
+
+On an E7, 2026-12-31: VK at 360p and at 720p 28 to 30 pictures a second, for a minute or so
+between short stops. Rutube at 480p, the least it has for many films: 50 s from what it has
+fetched before, then 4 s of film in 7.5: more than this processor can do.
+
+VK's player takes no quality larger than 1.3 times its box: 240p on an upright phone, 360p on a
+lying one. More is to be had by its own menu.
 
 Boxes within boxes are pictures of their own within a frame (render passes): the chip draws those
 into textures (`Screen::BeginOwn`), and gives them back where the processor has to go on

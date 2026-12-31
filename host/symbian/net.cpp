@@ -51,6 +51,10 @@ struct TVsSocket
     TVsSocket* iNext;     // what has something to do
     TVsSocket* iNextOfAll;
     TInt iSent, iGot, iLast;   // for VsNetTell()
+    TUint32 iGotAt, iAskedAt;  // when it last gave something, and was last asked
+    TInt iAway;                // how long nobody had asked before that, at most
+    TBool iQuiet;              // (CWatch)
+    TInt iReads;               // how often it gave something
     TBool iQueued;
     };
 
@@ -180,6 +184,30 @@ private:
     };
 CQueue* CQueue::iThis;
 
+// A connection that is waited for and gives nothing: has it something after all?
+class CWatch : public CTimer
+    {
+public:
+    CWatch() : CTimer(EPriorityLow) { ConstructL(); CActiveScheduler::Add(this); After(2000000); }
+private:
+    void RunL()
+        {
+        const TUint32 now = User::NTickCount();
+        for (TVsSocket* s = gAll; s; s = s->iNextOfAll)   // (only this thread takes them out)
+            {
+            if (!s->iStream || s->iGone || s->iQuiet || s->iGot < 100000 || !(s->iWanted & L_EPOLLIN) || now - s->iGotAt < 3000) continue;
+            s->iQuiet = ETrue;
+            TInt pending = -1, window = -1, most = -1;
+            s->iSocket.GetOpt(KSOReadBytesPending, KSOLSocket, pending);
+            s->iSocket.GetOpt(KSoTcpRecvWinSize, KSolInetTcp, window);
+            s->iSocket.GetOpt(0x316, KSolInetTcp, most);
+            vsk_logf("net: %08x gives nothing for %u ms after %d bytes: %d are there; window %d, at most %d; nobody read for %d ms\n", s->iPeer.Address(), now - s->iGotAt, s->iGot, pending, window, most, s->iAway);
+            if (pending > 0) { gLock.Wait(); s->iWanted &= ~L_EPOLLIN; gLock.Signal(); Tell(s, L_EPOLLIN); }
+            }
+        After(2000000);
+        }
+    };
+
 void Queue(TVsSocket* s)   // with gLock
     {
     if (!s->iQueued)
@@ -206,6 +234,8 @@ TInt NetThread(TAny*)
     CActiveScheduler::Install(scheduler);
     CQueue::iThis = new CQueue;
     CQueue::iThis->Wait();
+    TRAPD(w, new (ELeave) CWatch);
+    if (w != KErrNone) vsk_logf("net: no watch: %d\n", w);
     RThread::Rendezvous(KErrNone);
     CActiveScheduler::Start();
     delete cleanup;
@@ -289,7 +319,7 @@ void VsNetTell()
     {
     gLock.Wait();
     for (TVsSocket* s = gAll; s; s = s->iNextOfAll)
-        vsk_logf("  socket %08x:%d %s sent %d got %d last %d, wants %d, waits %d%s%s%s\n", s->iPeer.Address(), s->iPeer.Port(), s->iStream ? "tcp" : "udp", s->iSent, s->iGot, s->iLast, s->iWanted,
+        vsk_logf("  socket %08x:%d %s sent %d got %d in %d last %d, wants %d, waits %d%s%s%s\n", s->iPeer.Address(), s->iPeer.Port(), s->iStream ? "tcp" : "udp", s->iSent, s->iGot, s->iReads, s->iLast, s->iWanted,
             s->iWaiter && s->iWaiter->IsActive(), s->iConnector && s->iConnector->IsActive() ? ", connects" : "", s->iQueued ? ", queued" : "", s->iGone ? ", gone" : "");
     gLock.Signal();
     }
@@ -309,7 +339,7 @@ int vsk_port_socket(int family, int type, int, void* cookie, intptr_t* handle)
     if (!s) return -L_ENOMEM;
     s->iCookie = cookie; s->iWaiter = NULL; s->iConnector = NULL; s->iWanted = 0; s->iError = 0; s->iStream = type == 1;
     s->iConnect = s->iGone = s->iCalling = s->iHasPeer = s->iQueued = EFalse; s->iNext = NULL;
-    s->iSent = s->iGot = s->iLast = 0;
+    s->iSent = s->iGot = s->iLast = s->iAway = 0; s->iGotAt = s->iAskedAt = User::NTickCount(); s->iQuiet = EFalse; s->iReads = 0;
     TInt r = KErrNone;
     for (TInt round = 0; round < 2; round++)
         {
@@ -383,6 +413,9 @@ int vsk_port_recv(intptr_t h, void* to, size_t size, int flags, void* from, unsi
     TPtr8 part((TUint8*)to, 0, size);
     TRequestStatus status;
     TUint how = (flags & 2) ? KSockReadPeek : 0;
+    const TUint32 now = User::NTickCount();
+    if (s->iStream && s->iGotAt == s->iAskedAt) s->iAway = Max(s->iAway, (TInt)(now - s->iAskedAt));
+    s->iAskedAt = now;
     if (s->iStream)
         {
         TSockXfrLength got;
@@ -398,7 +431,12 @@ int vsk_port_recv(intptr_t h, void* to, size_t size, int flags, void* from, unsi
         }
     TInt r = status.Int();
     s->iLast = r;
-    if (r == KErrNone) { s->iGot += part.Length(); return part.Length(); }
+    if (r == KErrNone)
+        {
+        if (s->iQuiet) vsk_logf("net: %08x goes on after %u ms\n", s->iPeer.Address(), now - s->iGotAt);
+        s->iQuiet = EFalse; s->iGotAt = now; s->iGot += part.Length(); s->iReads++;
+        return part.Length();
+        }
     if (s->iStream && (r == KErrEof || (r == KErrDisconnected && !part.Length()))) return 0;
     return VsErrno(r);
     }

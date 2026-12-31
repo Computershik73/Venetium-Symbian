@@ -170,6 +170,12 @@ public:
         if (r != KErrNone) return VsErrno(r);
         iOut++;
         iWritten += iFrames;
+        if (++iParts == 400)
+            {
+            const TUint32 now = User::NTickCount();
+            if (iToldAt) vsk_logf("sound: %d ms of it in %u ms; it ran dry %d times\n", (TInt)((TInt64)iFrames * 400000 / iRate), now - iToldAt, iDry);
+            iToldAt = now; iParts = iDry = 0;
+            }
         return iFrames;
         }
 private:
@@ -190,6 +196,7 @@ private:
     void MaoscPlayComplete(TInt aError)
         {
         // (It ran dry: the next part begins it again.)
+        iDry++;
         if (aError != KErrNone && aError != KErrUnderflow && aError != KErrCancel) { vsk_logf("sound: over: %d\n", aError); iError = aError; }
         iLoop->News();
         }
@@ -197,19 +204,21 @@ private:
     CMdaAudioOutputStream* iStream;
     TMdaAudioDataSettings iSettings;
     HBufC8* iPart[KParts];
-    TInt iRate, iChannels, iFrames, iNext, iOut, iError, iVolume;
+    TInt iRate, iChannels, iFrames, iNext, iOut, iError, iVolume, iParts, iDry;
+    TUint32 iToldAt;
     TInt64 iWritten;
     TBool iOpen;
     };
 
 // ---- films ------------------------------------------------------------------------------------------------------------
 
+volatile TBool gVsUpright = ETrue;
+
 class CVsFilm : public CBase, public MMMFDevVideoPlayObserver
     {
 public:
     ~CVsFilm()
         {
-        VsFilmPlays(EFalse);
         Give();
         if (iPlay && iReady && !iFatal) iPlay->Stop();
         delete iPlay;
@@ -273,6 +282,7 @@ public:
         // With the first picture's header it is ready after 0.5 s and has 14 MB of the
         // chip's 32 for 640x360; without, after 1.6 s, with 20 MB: for the largest there are.
         // (Last: told of it before, it has no planes to choose.)
+        TSize seen(aFilm.width, aFilm.height);
         if (aFilm.first)
             {
             TVideoInputBuffer first;
@@ -282,9 +292,19 @@ public:
             if (header)
                 {
                 TRAP(h, iPlay->ConfigureDecoderL(*header));
+                if (header->iDisplayedRect.Width() > 0 && header->iDisplayedRect.Height() > 0) seen = header->iDisplayedRect.Size();
                 iPlay->ReturnHeader(header);
                 }
             if (h != KErrNone || !header) vsk_logf("film: its header: %d\n", h);
+            }
+        TSize to;
+        iWhole = KMaxTInt;
+        iSeen = seen; iUpright = gVsUpright;
+        if (VsFilmFits(seen.iWidth, seen.iHeight, iUpright, &to.iWidth, &to.iHeight))
+            {
+            TRAPD(s, iPlay->SetPostProcessTypesL(iDevice, EPpScale); iPlay->SetScaleOptionsL(iDevice, to, ETrue));
+            if (s == KErrNone) iWhole = Max(seen.iWidth, seen.iHeight);
+            vsk_logf("film: %dx%d are made %dx%d: %d\n", seen.iWidth, seen.iHeight, to.iWidth, to.iHeight, s);
             }
         iPlay->SynchronizeDecoding(EFalse);
         TRAP_IGNORE(iPlay->SetVideoDestScreenL(EFalse));
@@ -311,13 +331,14 @@ public:
     long Put(const TUint8* aData, TInt aSize, TInt64 aTime)
         {
         if (iError) return VsErrno(iError);
+        if (aSize & VS_FILM_KEY)
+            {
+            aSize &= ~VS_FILM_KEY;
+            // (Upright for another size than lying: only where that is so.)
+            TSize one(iSeen), other(iSeen);
+            if (iUpright != gVsUpright && (VsFilmFits(iSeen.iWidth, iSeen.iHeight, 0, &one.iWidth, &one.iHeight), VsFilmFits(iSeen.iWidth, iSeen.iHeight, 1, &other.iWidth, &other.iHeight), one != other)) return -L_EAGAIN;
+            }
         if (iPlay->NumFreeBuffers() == 0) return 0;
-        // (It begins, or had nothing for a while: then its page is to be quick for some time.
-        // For always would cost a sixth of the pictures.)
-        const TUint now = User::NTickCount();
-        if (now - iFed > 400) iUrgent = now;
-        iFed = now;
-        VsFilmPlays(now - iUrgent < 15000);
         TInt given = 0;
         TRAPD(r, given = PutL(aData, aSize, aTime));
         return r == KErrNone ? given : VsErrno(r);
@@ -333,8 +354,6 @@ public:
     long Wait(TInt aMs)
         {
         iLoop->Wait(aMs);
-        // (A film that waits for more is one that plays; one that rests for so long is not.)
-        if (User::NTickCount() - iFed > 8000) VsFilmPlays(EFalse);
         return iError ? VsErrno(iError) : 0;
         }
     void Wake() { iLoop->Wake(); }
@@ -368,6 +387,7 @@ private:
         aTo->planes[2] = aTo->planes[1] + w * h / 4;
         aTo->strides[0] = w;
         aTo->strides[1] = aTo->strides[2] = w / 2;
+        aTo->smaller = iWhole != KMaxTInt && Max(w, h) < iWhole;
         aTo->width = w;
         aTo->height = h;
         aTo->time_us = iTaken->iTimestamp.Int64();
@@ -396,8 +416,9 @@ private:
     VsFilm iFilm;
     THwDeviceId iDevice;
     TVideoPicture* iTaken;
-    TInt iError;
-    TUint iSequence, iLight, iGot, iFed, iUrgent;
+    TSize iSeen; TBool iUpright;   // (for which of both ways of the screen its pictures are)
+    TInt iError, iWhole;   // (iWhole: the longer side of what is made smaller)
+    TUint iSequence, iLight, iGot;
     TBool iReady, iFatal;
     };
 

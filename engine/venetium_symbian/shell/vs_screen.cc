@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <string>
 #include <utility>
 
@@ -13,8 +15,10 @@
 #include "base/logging.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/no_destructor.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/synchronization/waitable_event.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/threading/platform_thread.h"
 #include "base/time/time.h"
 #include "ui/gfx/geometry/point_f.h"
 #include "venetium_symbian/shell/vs_film_pixels.h"
@@ -47,6 +51,8 @@ int BytesPerRow(const SkPixmap& pixels) {
 }
 
 }  // namespace
+
+bool FilmToChip(FilmPicture& picture);
 
 // static
 std::unique_ptr<Screen> Screen::Create() {
@@ -125,6 +131,7 @@ bool Screen::MakeProgram(Program* both, const char* uniforms, const char* color)
     program.color = gl_.GetUniformLocation(program.id, "f");
     program.light = gl_.GetUniformLocation(program.id, "l");
     program.colors = gl_.GetUniformLocation(program.id, "c");
+    program.more = gl_.GetUniformLocation(program.id, "m");
     program.box = gl_.GetUniformLocation(program.id, "box");
     program.radii = gl_.GetUniformLocation(program.id, "radii");
   }
@@ -138,11 +145,13 @@ bool Screen::Start() {
       !MakeProgram(own_, "uniform sampler2D s; uniform float o;", "texture2D(s, v) * o")) {
     return false;
   }
-  // (|l|: what is dark and how much light a step is; |c|: what the colors add.)
+  // (|l|: what is dark and how much light a step is; |c|: what the colors add; |m|: how much
+  // narrower than half the light's the colors' textures are.)
   if (gl_.ActiveTexture &&
       MakeProgram(film_,
-                  "uniform sampler2D s, u, w; uniform float o; uniform vec2 l; uniform vec4 c;"
-                  "vec4 film() { float y = (texture2D(s, v).r - l.x) * l.y, b = texture2D(u, v).r - 0.502, r = texture2D(w, v).r - 0.502;"
+                  "uniform sampler2D s, u, w; uniform float o, m; uniform vec2 l; uniform vec4 c;"
+                  "vec4 film() { vec2 t = vec2(v.x * m, v.y);"
+                  "float y = (texture2D(s, v).r - l.x) * l.y, b = texture2D(u, t).r - 0.502, r = texture2D(w, t).r - 0.502;"
                   "return vec4(clamp(vec3(y + c.x * r, y - c.y * b - c.z * r, y + c.w * b), 0.0, 1.0), 1.0) * o; }",
                   "film()")) {
     for (Program& program : film_) {
@@ -152,6 +161,7 @@ bool Screen::Start() {
       gl_.Uniform1i(gl_.GetUniformLocation(program.id, "w"), 2);
     }
     g_film_planes = true;
+    g_film_to_chip = &FilmToChip;
   } else {
     film_[0].id = film_[1].id = 0;
   }
@@ -343,7 +353,7 @@ void Screen::DropAll() {
   }
   for (Film& film : films_) {
     if (film.ids[0]) {
-      gl_.DeleteTextures(3, film.ids);
+      gl_.DeleteTextures(3, film.ids.data());
     }
     film = Film();
   }
@@ -445,6 +455,14 @@ void Screen::Begin(const gfx::Size& size) {
   // (A program that shows nothing for so long is in the background.)
   vs_syscall(VS_APP_shown, 200, 0, 0, 0, 0, 0);
   ++frame_number_;
+  {
+    // (What films that are over had.)
+    base::AutoLock hold(FilmPicture::DeadLock());
+    if (std::vector<unsigned>& dead = FilmPicture::Dead(); !dead.empty()) {
+      gl_.DeleteTextures(static_cast<int>(dead.size()), dead.data());
+      dead.clear();
+    }
+  }
   if (size != size_ || !target_) {
     if (target_) {
       gl_.DeleteTextures(1, &target_);
@@ -488,6 +506,13 @@ void Screen::Quad(const gfx::Transform& transform, const gfx::RectF& rect, const
     UNSAFE_TODO(v[i * 4 + 2]) = i & 1 ? uv.right() : uv.x();
     UNSAFE_TODO(v[i * 4 + 3]) = i & 2 ? uv.bottom() : uv.y();
   }
+  const gfx::RectF covers = transform.MapRect(rect);
+  const gfx::RectF inside = gfx::IntersectRects(covers, gfx::RectF(gfx::SizeF(into_)));
+  drawn_pixels_ += static_cast<int>(inside.width() * inside.height());
+  if (telling_) {
+    told_ += (told_.empty() ? "" : "; ") + base::NumberToString(into_.width()) + "x" + base::NumberToString(into_.height()) + ": " +
+             covers.ToString() + (blend_ ? " blended" : "") + (round_ ? " round" : "");
+  }
   gl_.VertexAttribPointer(0, 2, kFloat, 0, 16, v);
   gl_.VertexAttribPointer(1, 2, kFloat, 0, 16, UNSAFE_TODO(v + 2));
   gl_.DrawArrays(kStrip, 0, 4);
@@ -525,55 +550,126 @@ void Screen::DrawPixels(const gfx::Transform& transform, const gfx::RectF& rect,
   Quad(transform, rect, uv);
 }
 
-bool Screen::DrawFilm(const gfx::Transform& transform, const gfx::RectF& rect, uint64_t key, const SkPixmap& pixels,
-                      const gfx::RectF& part, float opacity, bool blend) {
-  const FilmPixels* head = AsFilm(pixels);
-  const gfx::Size size(head->stride, head->height);
-  Film* film = &films_[0];
-  for (Film& one : films_) {
-    if (one.key == key && one.size == size) {
-      film = &one;
-      break;
-    }
-    if (one.used < film->used) {
-      film = &one;
-    }
-  }
-  const base::TimeTicks began = base::TimeTicks::Now();
-  const base::ThreadTicks cpu = base::ThreadTicks::Now();
-  const gfx::Size sizes[3] = {size, gfx::Size(head->stride / 2, (head->height + 1) / 2), gfx::Size(head->stride / 2, (head->height + 1) / 2)};
-  const bool known = film->key == key && film->size == size;
+namespace {
+
+// Each plane a texture as wide as its rows are long. False: there is no room.
+bool FillFilm(const VsGl& gl, const FilmPicture& picture, std::array<unsigned, 3>& ids, std::array<int, 3>& made, int& made_height) {
+  const bool same = made == picture.strides && made_height == picture.height;
   for (int i = 2; i >= 0; --i) {
     UNSAFE_TODO({
-      gl_.ActiveTexture(kTexture0 + i);
-      if (!film->ids[i]) {
-        gl_.GenTextures(1, &film->ids[i]);
-        gl_.BindTexture(kTexture2D, film->ids[i]);
-        gl_.TexParameteri(kTexture2D, kMin, kLinear);
-        gl_.TexParameteri(kTexture2D, kMag, kLinear);
-        gl_.TexParameteri(kTexture2D, kWrapS, kClamp);
-        gl_.TexParameteri(kTexture2D, kWrapT, kClamp);
+      const int width = picture.strides[i], height = i ? (picture.height + 1) / 2 : picture.height;
+      gl.ActiveTexture(kTexture0 + i);
+      if (!ids[i]) {
+        gl.GenTextures(1, &ids[i]);
+        gl.BindTexture(kTexture2D, ids[i]);
+        gl.TexParameteri(kTexture2D, kMin, kLinear);
+        gl.TexParameteri(kTexture2D, kMag, kLinear);
+        gl.TexParameteri(kTexture2D, kWrapS, kClamp);
+        gl.TexParameteri(kTexture2D, kWrapT, kClamp);
       } else {
-        gl_.BindTexture(kTexture2D, film->ids[i]);
+        gl.BindTexture(kTexture2D, ids[i]);
       }
-      if (!known && film->size != size) {
-        gl_.TexImage2D(kTexture2D, 0, kLuminance, sizes[i].width(), sizes[i].height(), 0, kLuminance, kByte, FilmPlane(head, i));
-      } else if (!known) {
-        gl_.TexSubImage2D(kTexture2D, 0, 0, 0, sizes[i].width(), sizes[i].height(), kLuminance, kByte, FilmPlane(head, i));
+      if (same) {
+        gl.TexSubImage2D(kTexture2D, 0, 0, 0, width, height, kLuminance, kByte, picture.planes[i]);
+        continue;
+      }
+      gl.GetError();
+      gl.TexImage2D(kTexture2D, 0, kLuminance, width, height, 0, kLuminance, kByte, picture.planes[i]);
+      if (gl.GetError()) {
+        gl.DeleteTextures(3, ids.data());
+        ids = {};
+        made = {};
+        return false;
       }
     });
   }
-  if (!known) {
+  made = picture.strides;
+  made_height = picture.height;
+  return true;
+}
+
+}  // namespace
+
+// A context of its own for the thread that asks first; others have none.
+bool FilmToChip(FilmPicture& picture) {
+  static std::atomic<int> owner{0};
+  static VsGl gl;
+  const int self = static_cast<int>(base::PlatformThread::CurrentId().raw());
+  int nobody = 0;
+  if (owner.compare_exchange_strong(nobody, self)) {
+    if (vs_syscall(VS_APP_gl, reinterpret_cast<long>(&gl), 1, 0, 0, 0, 0) != 0) {
+      g_film_to_chip = nullptr;
+      return false;
+    }
+  } else if (nobody != self) {
+    return false;
+  }
+  if (!FillFilm(gl, picture, picture.textures, picture.made, picture.made_height)) {
+    return false;
+  }
+  // (In order: whatever the other context draws from now on has it. To wait until the chip
+  // has no more to do, Finish(), was to wait for the page as well: 130 ms at vk.ru.)
+  const base::TimeTicks began = base::TimeTicks::Now();
+  gl.Flush();
+  g_film_times.sent_us += static_cast<int>((base::TimeTicks::Now() - began).InMicroseconds());
+  return true;
+}
+
+bool Screen::DrawFilm(const gfx::Transform& transform, const gfx::RectF& rect, uint64_t key, const SkPixmap& pixels,
+                      const gfx::RectF& part, float opacity, bool blend) {
+  const scoped_refptr<FilmPicture> picture = FilmPictures::Get().Find(AsFilm(pixels)->picture);
+  if (!picture) {
+    return false;
+  }
+  const base::TimeTicks began = base::TimeTicks::Now();
+  const base::ThreadTicks cpu = base::ThreadTicks::Now();
+  if (picture->there) {
+    UNSAFE_TODO({
+      for (int i = 2; i >= 0; --i) {
+        gl_.ActiveTexture(kTexture0 + i);
+        gl_.BindTexture(kTexture2D, picture->textures[i]);
+      }
+    });
+  } else {
+    Film* film = &films_[0];
+    for (Film& one : films_) {
+      if (one.key == picture->number) {
+        film = &one;
+        break;
+      }
+      if (one.used < film->used) {
+        film = &one;
+      }
+    }
+    if (film->key != picture->number) {
+      while (!FillFilm(gl_, *picture, film->ids, film->made, film->made_height)) {
+        if (!MakeRoom()) {
+          film->key = 0;
+          gl_.ActiveTexture(kTexture0);
+          return false;
+        }
+      }
+    }
+    UNSAFE_TODO({
+      for (int i = 2; i >= 0; --i) {
+        gl_.ActiveTexture(kTexture0 + i);
+        gl_.BindTexture(kTexture2D, film->ids[i]);
+      }
+    });
+    film->key = picture->number;
+    film->used = frame_number_;
+  }
+  if (picture->number != last_film_) {
+    last_film_ = picture->number;
     g_film_times.drawn++;
     g_film_times.drawn_us += static_cast<int>((base::TimeTicks::Now() - began).InMicroseconds());
     g_film_times.drawn_cpu_us += static_cast<int>((base::ThreadTicks::Now() - cpu).InMicroseconds());
   }
-  film->key = key;
-  film->size = size;
-  film->used = frame_number_;
+  const gfx::Size size(picture->strides[0], picture->height);
   const Program& program = Choose(film_, transform, rect, &blend);
   gl_.Uniform1f(program.opacity, opacity);
-  const bool whole = head->kind & 2, hd = head->kind & 1;
+  const bool whole = picture->kind & 2, hd = picture->kind & 1;
+  gl_.Uniform1f(program.more, picture->strides[0] / 2.f / picture->strides[1]);
   gl_.Uniform2f(program.light, whole ? 0.f : 0.0627f, whole ? 1.f : 1.164f);
   const float more = whole ? 1.f : 1.138f;
   hd ? gl_.Uniform4f(program.colors, 1.575f * more, 0.187f * more, 0.468f * more, 1.856f * more)
@@ -626,7 +722,16 @@ void Screen::Read(const gfx::Size& size, const SkPixmap& frame) {
 }
 
 void Screen::End(const gfx::Rect& damage) {
+  const base::TimeTicks began = base::TimeTicks::Now();
   gl_.Finish();
+  g_film_times.frames++;
+  g_film_times.chip_us += static_cast<int>((base::TimeTicks::Now() - began).InMicroseconds());
+  g_film_times.pixels += std::exchange(drawn_pixels_, 0) / 1000;
+  if (telling_) {
+    LOG(WARNING) << "vs: a frame: " << told_;
+    told_.clear();
+  }
+  telling_ = g_film_times.tell_frame.exchange(false);
   vs_syscall(VS_APP_present, damage.x(), damage.y(), damage.width(), damage.height(), target_, size_.width() << 16 | size_.height());
 }
 

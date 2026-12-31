@@ -21,7 +21,8 @@
 #include "media/base/video_decoder_config.h"
 #include "media/base/video_frame.h"
 #include "media/base/video_frame_pool.h"
-#include "third_party/libyuv/include/libyuv/planar_functions.h"
+#include "venetium_symbian/media/vs_film_copy.h"
+#include "venetium_symbian/media/vs_film_stock.h"
 #include "venetium_symbian/media/vs_h264_order.h"
 #include "venetium_symbian/shell/vs_app.h"
 #include "venetium_symbian/shell/vs_film_pixels.h"
@@ -34,7 +35,6 @@ namespace {
 
 // (How long nothing may come before what is left is taken to be lost: the last
 // picture of a film stays in this decoder until another comes.)
-constexpr int kWidest = 900;
 // How many pictures it may have that did not come out: it takes a whole film at once,
 // and each that comes out is 350 KB that nobody waits for yet.
 constexpr int kAhead = 8;
@@ -182,12 +182,14 @@ class FilmDecoder::Worker : public base::DelegateSimpleThread::Delegate {
     }
   }
 
-  // -> 1: it took it; 0: it has no room now; less: an error.
-  long Put(long number, const media::DecoderBuffer& buffer) {
+  // -> 1: it took it; 0: it has no room now; less: an error. |anew|: a key picture may be
+  // answered with -11, to begin anew with it.
+  long Put(long number, const media::DecoderBuffer& buffer, bool anew = false) {
     const base::TimeTicks began = base::TimeTicks::Now();
     base::span<const uint8_t> data = buffer;
     const int64_t time = buffer.timestamp().InMicroseconds();
-    const long put = vs_syscall(VS_APP_film_put, number, reinterpret_cast<long>(data.data()), static_cast<long>(data.size()),
+    const long put = vs_syscall(VS_APP_film_put, number, reinterpret_cast<long>(data.data()),
+                                static_cast<long>(data.size()) | (anew && buffer.is_key_frame() ? VS_FILM_KEY : 0),
                                 static_cast<long>(time), static_cast<long>(time >> 32), 0);
     if (put > 0) {
       given_.push_back(buffer.timestamp());
@@ -273,7 +275,13 @@ class FilmDecoder::Worker : public base::DelegateSimpleThread::Delegate {
         }
         failed |= put < 0;
       } else if (now && number > 0 && !failed && room && again.empty() && !now->buffer->end_of_stream()) {
-        const long put = Put(number, *now->buffer);
+        const long put = Put(number, *now->buffer, true);
+        if (put == -11) {
+          // (EAGAIN: the phone was turned. It begins anew with this one.)
+          Close();
+          since_key_.clear();
+          continue;
+        }
         if (put > 0) {
           if (now->buffer->is_key_frame()) {
             since_key_.clear();
@@ -385,12 +393,19 @@ class FilmDecoder::Worker : public base::DelegateSimpleThread::Delegate {
         }
         continue;
       }
-      // (The screen has 640 pixels: of larger films every other one, which is 4 times
-      // less to copy and to have in the chip.)
-      const int less = picture.width > kWidest ? 2 : 1;
-      const gfx::Size size(picture.width / less, picture.height / less);
-      gfx::Rect seen = config_.visible_rect();
-      seen = gfx::Rect(seen.x() / less, seen.y() / less, seen.width() / less, seen.height() / less);
+      // (No larger than the screen: there is less to copy then, and to have in the chip.)
+      if (FilmStock::IsLittle() && (++passed_ & 1)) {
+        continue;
+      }
+      // (By the decoder itself, if it can.)
+      const FilmCopy::Less less = picture.smaller ? FilmCopy::kWhole : FilmCopy::LessFor(picture.width);
+      const gfx::Size size(FilmCopy::Size(picture.width, less), FilmCopy::Size(picture.height, less));
+      const gfx::Rect whole = config_.visible_rect();
+      gfx::Rect seen(FilmCopy::Size(whole.x(), less), FilmCopy::Size(whole.y(), less), FilmCopy::Size(whole.width(), less),
+                     FilmCopy::Size(whole.height(), less));
+      if (picture.smaller) {
+        seen = gfx::Rect(size);
+      }
       seen.Intersect(gfx::Rect(size));
       scoped_refptr<media::VideoFrame> frame =
           pool_.CreateFrame(media::PIXEL_FORMAT_I420, size, seen, config_.natural_size(), time);
@@ -399,11 +414,13 @@ class FilmDecoder::Worker : public base::DelegateSimpleThread::Delegate {
         return true;
       }
       const base::TimeTicks began = base::TimeTicks::Now();
-      libyuv::I420Scale(picture.planes[0], picture.strides[0], picture.planes[1], picture.strides[1], picture.planes[2],
-                        picture.strides[2], picture.width, picture.height, frame->writable_data(media::VideoFrame::Plane::kY),
-                        frame->stride(media::VideoFrame::Plane::kY), frame->writable_data(media::VideoFrame::Plane::kU),
-                        frame->stride(media::VideoFrame::Plane::kU), frame->writable_data(media::VideoFrame::Plane::kV),
-                        frame->stride(media::VideoFrame::Plane::kV), size.width(), size.height(), libyuv::kFilterNone);
+      for (int i = 0; i < 3; ++i) {
+        const auto plane = static_cast<media::VideoFrame::Plane>(i);
+        const int by = i ? 2 : 1;
+        UNSAFE_TODO(copy_.Plane(picture.planes[i], picture.strides[i], (picture.width + by - 1) / by, (picture.height + by - 1) / by,
+                                frame->writable_data(plane), frame->stride(plane), (size.width() + by - 1) / by,
+                                (size.height() + by - 1) / by, less));
+      }
       copying_ += base::TimeTicks::Now() - began;
       frame->set_color_space(config_.color_space_info().ToGfxColorSpace());
       if (++pictures_ % 250 == 0) {
@@ -412,6 +429,11 @@ class FilmDecoder::Worker : public base::DelegateSimpleThread::Delegate {
                      << full_.InMilliseconds() << ", for the film " << idle_.InMilliseconds() << "; kept " << g_film_times.kept.exchange(0)
                      << " in " << g_film_times.kept_us.exchange(0) / 1000 << ", drawn " << g_film_times.drawn.exchange(0) << " in "
                      << g_film_times.drawn_us.exchange(0) / 1000 << " (" << g_film_times.drawn_cpu_us.exchange(0) / 1000 << " of the processor)";
+        const int frames = std::max(g_film_times.frames.exchange(0), 1);
+        LOG(WARNING) << "vs: film: " << frames << " frames; the chip draws one in " << g_film_times.chip_us.exchange(0) / frames
+                     << " us, of " << g_film_times.pixels.exchange(0) / frames << " thousand pixels; it was waited for "
+                     << g_film_times.sent_us.exchange(0) / 1000 << " ms before a picture was there";
+        g_film_times.tell_frame = true;
         told_ = base::TimeTicks::Now();
         putting_ = copying_ = full_ = idle_ = base::TimeDelta();
       }
@@ -445,6 +467,8 @@ class FilmDecoder::Worker : public base::DelegateSimpleThread::Delegate {
   base::TimeDelta copying_, putting_, full_, idle_;
   base::TimeTicks told_ = base::TimeTicks::Now();
   media::VideoFramePool pool_;
+  FilmCopy copy_;
+  int passed_ = 0;  // (vs_film_stock.h)
   base::DelegateSimpleThread thread_;  // (the last: it uses all of them)
 };
 

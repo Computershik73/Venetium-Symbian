@@ -28,14 +28,14 @@ public:
     // The same into memory: 4 bytes a pixel, red first, the lowest row first.
     TBool Read(TUint aTexture, const TSize& aSize, const VsUi& aUi, TUint8* aTo);
     // The engine's: its functions, and a context of its own for that thread.
-    TInt ForEngine(VsGl* aGl);
+    TInt ForEngine(VsGl* aGl, TInt aWhich);
 private:
     CVsChip() {}
     TBool Start();
     EGLDisplay iDisplay;
     EGLConfig iConfig;
-    EGLContext iContext, iEngineContext;
-    EGLSurface iSurface, iHidden;
+    EGLContext iContext, iEngineContext, iFillContext;
+    EGLSurface iSurface, iHidden, iFillHidden;
     void Draw(TUint aTexture, const TSize& aSize, const VsUi& aUi);
     void Quad(TInt aX, TInt aY, TInt aWidth, TInt aHeight, GLfloat aLeft, GLfloat aTop, GLfloat aRight, GLfloat aBottom);
     TSize iSize;

@@ -136,7 +136,7 @@ long CVsBridge::Call(long n, long a, long b, long c, long d, long e, long f)
         case VS_APP_next: return self->Next((VsCommand*)a);
         case VS_APP_canvas: return self->Canvas((VsCanvas*)a);
         case VS_APP_present: self->Present(TRect(TPoint(a, b), TSize(c, d)), e, f); return 0;
-        case VS_APP_gl: return self->iChip && self->iChip->ForEngine((VsGl*)a) == KErrNone ? 0 : -L_ENOSYS;
+        case VS_APP_gl: return self->iChip && self->iChip->ForEngine((VsGl*)a, b) == KErrNone ? 0 : -L_ENOSYS;
         case VS_APP_shown: return self->Shown(a);
         case VS_APP_ui: return self->Interface((const VsUi*)a);
         case VS_APP_edit: self->Edit((const ::VsEdit*)a); return 0;

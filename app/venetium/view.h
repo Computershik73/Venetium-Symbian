@@ -42,6 +42,9 @@ public:
     TBool Editing() const { return iEditor != NULL; }
 
 private:
+    void Touched();
+    static TInt Rested(TAny* aThis);
+    CPeriodic* iTouched;
     CVsView() {}
     void ConstructL(const TRect& aRect, MObjectProvider* aParent);
     void SizeChanged();

@@ -30,9 +30,9 @@ extern "C" {
 /* (VsTell, tab, text, length, a, b): what the interface shows. */
 #define VS_APP_tell (VS_SYS_APP + 4)
 
-/* (VsGl*) -> 0, or an error where there is no graphics chip to draw with. Gives
+/* (VsGl*, which) -> 0, or an error where there is no graphics chip to draw with. Gives
  * its functions, and the calling thread a context of its own, whose textures the
- * program can show. */
+ * program can show, and the other thread's can draw. |which|: 0 draws, 1 fills. */
 #define VS_APP_gl (VS_SYS_APP + 5)
 /* (milliseconds) -> 1 when the last texture given to VS_APP_present was shown, 0
  * when it was not in that time. Until then it must not be drawn into. */
@@ -76,7 +76,10 @@ extern "C" {
 /* (const VsFilm*) -> a number, or an error: there is none, or not for such a film.
  * Takes up to 3 s. */
 #define VS_APP_film_open (VS_SYS_APP + 19)
-/* (number, data, bytes, time in us: low and high word) -> 1, or 0: no room now. */
+/* (number, data, bytes, time in us: low and high word) -> 1, or 0: no room now. With
+ * VS_FILM_KEY among the bytes it is a picture to begin with, and may be answered with
+ * -EAGAIN: the phone was turned, to be opened anew with this one, for another size. */
+#define VS_FILM_KEY 0x40000000
 #define VS_APP_film_put (VS_SYS_APP + 20)
 /* (number, VsPicture*) -> 1, or 0: none is ready. Valid until the next call for it. */
 #define VS_APP_film_get (VS_SYS_APP + 21)
@@ -98,8 +101,25 @@ typedef struct VsPicture {
   const unsigned char* planes[3]; /* Y, U, V: 4:2:0 */
   int strides[3];
   int width, height;
+  int smaller; /* all that is to be seen of the film's picture, made to fit the screen */
   long long time_us;
 } VsPicture;
+/* What is larger than the screen the decoder makes smaller itself, which leaves less to
+ * copy. It is quicker then, too: of 720p an E7 gives 23 pictures a second as they are, 31
+ * of 640x360, 38 of 544x306, 43 of 480x270. A film has 30, and the page needs some of the
+ * time: so 544. And 360 for one that lies in an upright screen, which has no more: a third
+ * to copy and to draw. 0: it is not larger. */
+static inline int VsFilmFits(int width, int height, int upright, int* to_width, int* to_height) {
+  const int most = width > height ? width : height;
+  const int to = upright && width > height ? 360 : most > 900 ? 544 : 640;
+  if (most <= to + 16) return 0;
+  /* (Rows of the colors begin where four divides.) */
+  *to_width = width == most ? to : (width * to / most + 4) & ~7;
+  *to_height = height == most ? to : (height * to / most + 1) & ~1;
+  if (*to_width < 16) *to_width = 16;
+  if (*to_height < 16) *to_height = 16;
+  return 1;
+}
 
 typedef struct VsDrive {
   char letter;       /* 'C' */
@@ -160,6 +180,7 @@ typedef struct VsGl {
   void (*Enable)(unsigned);
   void (*EnableVertexAttribArray)(unsigned);
   void (*Finish)(void);
+  void (*Flush)(void);
   void (*FramebufferTexture2D)(unsigned, unsigned, unsigned, unsigned, int);
   void (*GenFramebuffers)(int, unsigned*);
   void (*GenTextures)(int, unsigned*);

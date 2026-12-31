@@ -16,4 +16,5 @@ void VsSetVolume(TInt aVolume);
 // Before the program ends, while the engine's calls still get here.
 void VsMediaLeave();
 
+extern volatile TBool gVsUpright;   // how the screen is held: films are made to fit (vs_app.h)
 #endif

@@ -27,6 +27,15 @@ press tell
 shot 3-end"; }
 script_phone() { script_soft; }
 script_planes() { script_soft; }
+# 720p, which the decoder makes smaller by itself: still all of it is seen.
+script_large() { echo "$OPEN
+script v.src='film-720.mp4'
+wait 2500
+press play
+wait 4000
+shot 1-plays
+wait 4000
+press tell"; }
 script_parts() { echo "$OPEN
 press parts
 wait 7000
@@ -56,6 +65,7 @@ look_planes() { look_soft; }
 # (All pictures, in their order: the stand-in gives them as they were decoded, as a phone does.)
 look_phone() { [ "$(grep -aoE "ended at 10.00" "$D/log" | wc -l)" -ge 1 ] && has "v playing" && has "v seeked at 7" && has "v ended at 10" && tone 440 && has "by the phone: 1"; }
 look_parts() { has "m playing" && has "m seeked at 1.5" && has "by the phone: 1" && tone 440; }
+look_large() { has "v playing" && has "v ended at 6" && has "by the phone: 1" && tone 440 && python3 "$VS_ROOT/tests/media-colors.py" "$D/1-plays.ppm" whole; }
 look_sound() { tone 660; }
 look_again() { [ $(grep -ac "v playing" "$D/log") -ge 2 ] && has "v at [1-4]\\." && has "PAGE left for" && ! has "PAGE left for Films"; }
 has() { grep -aqE -- "$1" "$D/log"; }
@@ -86,5 +96,5 @@ one() {
   for p in "$D"/*.ppm; do [ -e "$p" ] && pnmtopng "$p" > "${p%.ppm}.png" 2>/dev/null && rm "$p"; done
 }
 sleep 0.5
-for c in ${@:-soft planes phone parts sound again}; do one $c & pids="$pids $!"; done
+for c in ${@:-soft planes phone large parts sound again}; do one $c & pids="$pids $!"; done
 wait $pids

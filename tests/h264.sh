@@ -26,3 +26,4 @@ one rates 1 -profile:v main -bf 1 -b:v 500k -minrate 500k -maxrate 500k -bufsize
 one matrix 2 -profile:v high -bf 3 -x264-params cqm=jvt:8x8dct=1 &
 one colors 2 -profile:v high -bf 3 -color_primaries bt709 -color_trc bt709 -colorspace bt709 -aspect 4:3 &
 wait
+g++ -std=c++20 -g -O1 -fsanitize=address,undefined -Wall "$VS_ROOT/tests/film-copy-test.cc" -o copy-test && ./copy-test 2>&1 | head -20

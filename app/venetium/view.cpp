@@ -1,6 +1,7 @@
 // Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
 
 #include "view.h"
+#include "media.h"
 #include "chip.h"
 
 #include <aknedsts.h>
@@ -20,6 +21,7 @@
 #include <w32std.h>
 
 #include "../../host/kernel/vsk.h"
+#include "../../host/symbian/port.h"
 
 namespace {
 
@@ -271,6 +273,7 @@ void CVsView::ConstructL(const TRect& aRect, MObjectProvider* aParent)
 
 CVsView::~CVsView()
     {
+    delete iTouched;
     if (iChip) iChip->SetWindow(NULL);
     if (iEditor) { iEikonEnv->EikAppUi()->RemoveFromStack(iEditor); delete iEditor; }
     delete iAll;
@@ -290,6 +293,7 @@ void CVsView::TellSize()
     {
     if (!iBridge) return;
     TSize size = Rect().Size();
+    gVsUpright = size.iHeight > size.iWidth;
     TSize twips = iCoeEnv->ScreenDevice()->SizeInTwips();
     TInt wide = Max(1, Min(twips.iWidth, twips.iHeight));
     TInt side = Min(size.iWidth, size.iHeight);
@@ -492,8 +496,26 @@ void CVsView::EditMoreL(const TDesC& aText) { if (iEditor) iEditor->MoreL(aText)
 
 // ---- fingers ------------------------------------------------------------------------------------------------------------
 
+// The page comes before a film for 3 s: it is to answer now.
+void CVsView::Touched()
+    {
+    if (!iTouched) iTouched = CPeriodic::New(CActive::EPriorityStandard);
+    if (!iTouched) return;
+    iTouched->Cancel();
+    iTouched->Start(3000000, 3000000, TCallBack(Rested, this));
+    VsPageFirst(ETrue);
+    }
+
+TInt CVsView::Rested(TAny* aThis)
+    {
+    ((CVsView*)aThis)->iTouched->Cancel();
+    VsPageFirst(EFalse);
+    return 0;
+    }
+
 void CVsView::FingerL(TInt aPhase, const TPoint& aAt)
     {
+    if (aPhase != 1) Touched();
     if (iBridge) iBridge->Do(VS_DO_TOUCH, aPhase, aAt.iX, aAt.iY, 0);
     }
 
@@ -501,5 +523,6 @@ void CVsView::HandlePointerEventL(const TPointerEvent& aEvent)
     {
     TInt finger = aEvent.IsAdvancedPointerEvent() ? aEvent.AdvancedPointerEvent()->PointerNumber() : 0;
     TInt phase = aEvent.iType == TPointerEvent::EButton1Down ? 0 : aEvent.iType == TPointerEvent::EDrag ? 1 : aEvent.iType == TPointerEvent::EButton1Up ? 2 : -1;
+    if (phase == 0 || phase == 2) Touched();
     if (phase >= 0 && iBridge) iBridge->Do(VS_DO_TOUCH, phase, aEvent.iPosition.iX, aEvent.iPosition.iY, finger);
     }

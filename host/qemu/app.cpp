@@ -129,7 +129,7 @@ static void SetDrive(const char* words) {
 }
 
 static struct { long fd, rate, channels, frames, written; long long began; } g_sounds[16];
-static struct { int width, height, count; volatile int wake; long long times[16]; unsigned char* pixels; } g_film;
+static struct { int width, height, smaller, count; volatile int wake; long long times[16]; unsigned char* pixels; } g_film;
 
 static char g_script[65536];
 static void Script(void*) {
@@ -268,7 +268,9 @@ extern "C" long vsrun_app_call(long n, long a, long b, long c, long d, long e, l
     case VS_APP_film_open: {
       if (!getenv("VSRUN_FILMS")) return -L_ENOENT;
       const VsFilm& film = *(const VsFilm*)a;
-      g_film.width = film.width; g_film.height = film.height; g_film.count = 0; g_film.wake = 0;
+      g_film.width = film.width; g_film.height = film.height;
+      g_film.smaller = VsFilmFits(film.width, film.height, 1, &g_film.width, &g_film.height);
+      g_film.count = 0; g_film.wake = 0;
       if (!g_film.pixels) g_film.pixels = (unsigned char*)vsrun_raw(SYS_mmap2, 0, 1920 * 1088 * 3 / 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
       SAY("film: %dx%d, profile %d, level %d\n", film.width, film.height, film.profile, film.level);
       return 1;
@@ -276,6 +278,7 @@ extern "C" long vsrun_app_call(long n, long a, long b, long c, long d, long e, l
     case VS_APP_film_put: {
       const unsigned char* data = (const unsigned char*)b;
       if (g_film.count >= 6) return 0;
+      c &= ~VS_FILM_KEY;
       if (c < 5 || data[0] || data[1] || (data[2] != 1 && (data[2] || data[3] != 1))) { SAY("film: that is no Annex B\n"); return -L_EINVAL; }
       long long time = (long long)((unsigned long long)(unsigned)e << 32 | (unsigned)d);
       // (In the order they are decoded in, as a phone gives them.)
@@ -293,7 +296,7 @@ extern "C" long vsrun_app_call(long n, long a, long b, long c, long d, long e, l
       const int at = (int)(picture.time_us / 10000 % (w - 20));
       for (int y = 0; y < h; y++) memset(g_film.pixels + y * w + at, 235, 20);
       picture.planes[0] = g_film.pixels; picture.planes[1] = g_film.pixels + w * h; picture.planes[2] = picture.planes[1] + w * h / 4;
-      picture.strides[0] = w; picture.strides[1] = picture.strides[2] = w / 2; picture.width = w; picture.height = h;
+      picture.strides[0] = w; picture.strides[1] = picture.strides[2] = w / 2; picture.width = w; picture.height = h; picture.smaller = g_film.smaller;
       return 1;
     }
     case VS_APP_film_wait: for (long long until = Now() + b; Now() < until && !g_film.wake;) Sleep(2); g_film.wake = 0; return 0;

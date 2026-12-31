@@ -13,9 +13,11 @@
 
 #include <stdint.h>
 
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "third_party/skia/include/core/SkColor.h"
@@ -84,7 +86,7 @@ class Screen {
   // [1]: with corners cut off.
   struct Program {
     unsigned id = 0;
-    int scale = -1, opacity = -1, color = -1, light = -1, colors = -1, box = -1, radii = -1;
+    int scale = -1, opacity = -1, color = -1, light = -1, colors = -1, box = -1, radii = -1, more = -1;
     gfx::Size scaled;  // for a target so large
   };
   bool MakeProgram(Program* both, const char* uniforms, const char* color);
@@ -114,11 +116,13 @@ class Screen {
   Program copy_[2], plain_[2], film_[2], own_[2];
   std::optional<gfx::RRectF> round_;
   struct Film {
-    unsigned ids[3] = {};
-    gfx::Size size;  // of the light's texture
-    uint64_t key = 0;
+    std::array<unsigned, 3> ids = {};
+    std::array<int, 3> made = {};  // how wide they are
+    int made_height = 0;
+    uint64_t key = 0;              // the picture's number
     unsigned used = 0;
   };
+  uint64_t last_film_ = 0;
   Film films_[2];  // (one is on its way to the screen while the next is filled)
   std::map<uint64_t, Texture> textures_;
   std::vector<Texture> free_;
@@ -126,6 +130,9 @@ class Screen {
   std::vector<uint32_t> rows_;
   unsigned frame_number_ = 0;
   bool blend_ = false;
+  int drawn_pixels_ = 0;    // of this frame, however often each
+  bool telling_ = false;    // of what this frame is made
+  std::string told_;
 };
 
 }  // namespace venetium

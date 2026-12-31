@@ -44,8 +44,10 @@ TBool CVsChip::Start()
     iContext = eglCreateContext(iDisplay, iConfig, EGL_NO_CONTEXT, two);
     if (iContext == EGL_NO_CONTEXT) return EFalse;
     iEngineContext = eglCreateContext(iDisplay, iConfig, iContext, two);
+    iFillContext = eglCreateContext(iDisplay, iConfig, iContext, two);
     static const EGLint little[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
     iHidden = eglCreatePbufferSurface(iDisplay, iConfig, little);
+    iFillHidden = eglCreatePbufferSurface(iDisplay, iConfig, little);
     return iEngineContext != EGL_NO_CONTEXT && iHidden != EGL_NO_SURFACE;
     }
 
@@ -56,6 +58,8 @@ CVsChip::~CVsChip()
         SetWindow(NULL);
         delete[] iRows;
         if (iHidden) eglDestroySurface(iDisplay, iHidden);
+        if (iFillHidden) eglDestroySurface(iDisplay, iFillHidden);
+        if (iFillContext) eglDestroyContext(iDisplay, iFillContext);
         if (iEngineContext) eglDestroyContext(iDisplay, iEngineContext);
         if (iContext) eglDestroyContext(iDisplay, iContext);
         eglTerminate(iDisplay);
@@ -208,16 +212,18 @@ void CVsChip::Draw(TUint aTexture, const TSize& aSize, const VsUi& aUi)
         }
     }
 
-TInt CVsChip::ForEngine(VsGl* aGl)
+TInt CVsChip::ForEngine(VsGl* aGl, TInt aWhich)
     {
-    if (!eglMakeCurrent(iDisplay, iHidden, iHidden, iEngineContext))
+    if (aWhich && !iFillContext) return KErrNotSupported;
+    EGLSurface hidden = aWhich ? iFillHidden : iHidden;
+    if (!eglMakeCurrent(iDisplay, hidden, hidden, aWhich ? iFillContext : iEngineContext))
         {
         vsk_logf("chip: not for the engine (%x)\n", eglGetError());
         return KErrGeneral;
         }
 #define F(name) *(void**)&aGl->name = (void*)gl##name;
     F(AttachShader) F(BindAttribLocation) F(BindFramebuffer) F(BindTexture) F(BlendFunc) F(CheckFramebufferStatus) F(Clear) F(ClearColor) F(CompileShader)
-    F(CreateProgram) F(CreateShader) F(DeleteTextures) F(Disable) F(DrawArrays) F(Enable) F(EnableVertexAttribArray) F(Finish) F(FramebufferTexture2D)
+    F(CreateProgram) F(CreateShader) F(DeleteTextures) F(Disable) F(DrawArrays) F(Enable) F(EnableVertexAttribArray) F(Finish) F(Flush) F(FramebufferTexture2D)
     F(GenFramebuffers) F(GenTextures) F(GetError) F(GetProgramiv) F(GetUniformLocation) F(LinkProgram) F(ReadPixels) F(Scissor) F(ShaderSource) F(TexImage2D)
     F(TexParameteri) F(TexSubImage2D) F(Uniform1f) F(Uniform1i) F(Uniform2f) F(Uniform4f) F(UseProgram) F(VertexAttribPointer) F(Viewport) F(ActiveTexture)
 #undef F

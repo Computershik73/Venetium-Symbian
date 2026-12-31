@@ -1,0 +1,13 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Filters over a film</title>
+<style>body{margin:8px;font:14px sans-serif;background:#cde}.b{position:relative}video{width:100%;display:block}
+.i{position:absolute;will-change:transform;color:#fff;font-size:40px;line-height:60px;width:60px;height:60px;text-align:center}
+@keyframes t{to{transform:rotate(360deg)}}</style>
+<!-- What has a filter is the processor's to draw, the film below it and all else the graphics chip's (Screen, for a phone). -->
+<div class=b><video id=v src="film.mp4" muted playsinline loop autoplay></video>
+<div class=i style="left:10px;top:10px;filter:drop-shadow(0 4px 4px #000)">&#9654;</div>
+<div class=i style="left:90px;top:10px;filter:drop-shadow(0 0 6px #f00);opacity:.6">&#9632;</div>
+<div class=i style="left:170px;top:10px;background:#fff;color:#000;filter:invert(1)">inv</div>
+<div class=i style="left:250px;top:10px;background:#0a0;filter:blur(4px)">~</div></div>
+<div style="margin:14px;padding:10px;background:#fff;filter:drop-shadow(0 6px 6px #0008);will-change:transform">A box with a shadow; <span id=n>0</span> pictures shown.
+<div style="border-radius:10px;overflow:hidden;opacity:.7;will-change:opacity;background:#fa0"><div style="will-change:transform;padding:8px">within it one that is seen through, round</div></div></div>
+<script>let n=0;const f=()=>{n++;v.requestVideoFrameCallback(f)};v.requestVideoFrameCallback(f);setInterval(()=>{document.getElementById('n').textContent=n;console.log('PAGE shown '+n+' at '+v.currentTime.toFixed(1))},2000)</script>

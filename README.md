@@ -37,8 +37,9 @@ interface of the iOS port: Chrome for iOS as it was on iOS 6.
 - **Certificates** checked with the Chrome Root Store.
 - **Downloads** to the disk one chooses, opened by the phone's own programs; **files of
   the phone's** for pages that ask for one.
-- **Sound and videos**: H.264 is unpacked and drawn by the phone's graphics chip, 20 to
-  25 pictures a second at 640x360 on an E7; the keys at its side are for the volume.
+- **Sound and videos**: H.264 is unpacked, made to fit the screen and drawn by the phone's
+  graphics chip: 28 to 30 pictures a second at 360p and at 720p in VK's player on a Nokia
+  E7; the keys at its side are for the volume.
 - **Updates from here**: a newer release is told of at each start, fetched only
   when one says so, to the disk one chooses, compared with its SHA-256, and given
   to the phone's own installer.
@@ -58,8 +59,9 @@ Tabs, history and settings are in `C:\Data\Venetium`, the log is
 
 ## Known problems
 
-- **Videos**: H.264 up to 720p only, which most sites have; no VP9 or AV1. A player that
-  is a heavy page itself (VK) takes half a minute to begin, and may stop for a moment then.
+- **Videos**: H.264 up to 720p only, which most sites have; no VP9 or AV1. The phone's processor
+  is fully busy beside a video: VK's player still stops for a few seconds now and then, and
+  Rutube's at 480p stops often once it has shown what was fetched before.
 - **No WebAssembly**, and no passwords are kept (sign-ins are).
 - **Heavy pages take their time**: habr.com some 40 s, and a page has about 130 MB
   before the phone writes memory to its flash.
