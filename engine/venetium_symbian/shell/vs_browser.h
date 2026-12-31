@@ -170,6 +170,14 @@ class Browser {
                        std::vector<std::pair<std::u16string, Action>> commands);
   void HideContextMenu(int number = 0);
   bool HasContextMenu(int number = 0) const;
+  // What a page's list has (vs_select.cc): |chosen| hears which, or of none when it was
+  // left as it is. By |at|, the list's own place.
+  struct Choice {
+    std::u16string title;
+    bool heading = false, within = false, enabled = true, chosen = false, line = false;
+  };
+  int ShowChoices(const gfx::Rect& at, std::vector<Choice> choices, bool several,
+                  std::function<void(std::optional<std::vector<int>>)> chosen);
   // Since the last touch.
   bool PageWasScrolled() const { return finger_moved_; }
   void ForgetSelection();

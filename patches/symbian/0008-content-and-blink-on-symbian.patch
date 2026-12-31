@@ -3454,3 +3454,77 @@ index 874e9cb7..bc07ab34 100644
  
  void HTMLMediaElement::StartPlaybackProgressTimer() {
    if (playback_progress_timer_.IsActive())
+diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+index 9034a320..d0ebb881 100644
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -363,6 +363,10 @@
+ #include "content/browser/renderer_host/render_view_host_delegate_view.h"
+ #endif
+ 
++#if defined(VENETIUM_SYMBIAN)
++#include "venetium_symbian/shell/vs_select.h"
++#endif
++
+ #if AX_FAIL_FAST_BUILD()
+ #include "content/public/browser/ax_inspect_factory.h"
+ #include "ui/accessibility/accessibility_switches.h"
+@@ -9713,7 +9717,7 @@ void RenderFrameHostImpl::ShowPopupMenu(
+     std::vector<blink::mojom::MenuItemPtr> menu_items,
+     bool right_aligned,
+     bool allow_multiple_selection) {
+-#if BUILDFLAG(USE_EXTERNAL_POPUP_MENU)
++#if BUILDFLAG(USE_EXTERNAL_POPUP_MENU) || defined(VENETIUM_SYMBIAN)
+   auto send_did_cancel =
+       [](mojo::PendingRemote<blink::mojom::PopupMenuClient> popup_client) {
+         // Call DidCancel() so the renderer knows that the popup didn't open.
+@@ -9745,11 +9749,13 @@ void RenderFrameHostImpl::ShowPopupMenu(
+     return;
+   }
+ 
++#if !defined(VENETIUM_SYMBIAN)
+   auto* view = render_view_host()->delegate_->GetDelegateView();
+   if (!view) {
+     send_did_cancel(std::move(popup_client));
+     return;
+   }
++#endif
+ 
+   gfx::Point original_point(bounds.x(), bounds.y());
+   gfx::Point transformed_point =
+@@ -9757,10 +9763,16 @@ void RenderFrameHostImpl::ShowPopupMenu(
+           ->TransformPointToRootCoordSpace(original_point);
+   gfx::Rect transformed_bounds(transformed_point.x(), transformed_point.y(),
+                                bounds.width(), bounds.height());
++#if defined(VENETIUM_SYMBIAN)
++  venetium::ShowSelect(std::move(popup_client), transformed_bounds,
++                       selected_item, std::move(menu_items),
++                       allow_multiple_selection);
++#else
+   view->ShowPopupMenu(this, std::move(popup_client), transformed_bounds,
+                       font_size, selected_item, std::move(menu_items),
+                       right_aligned, allow_multiple_selection);
+ #endif
++#endif
+ }
+ 
+ void RenderFrameHostImpl::ShowContextMenu(
+diff --git a/third_party/blink/renderer/core/page/chrome_client_impl.cc b/third_party/blink/renderer/core/page/chrome_client_impl.cc
+index b58921dd..accbae4b 100644
+--- a/third_party/blink/renderer/core/page/chrome_client_impl.cc
++++ b/third_party/blink/renderer/core/page/chrome_client_impl.cc
+@@ -997,7 +997,13 @@ PopupMenu* ChromeClientImpl::OpenPopupMenu(LocalFrame& frame,
+                                            HTMLSelectElement& select) {
+   NotifyPopupOpeningObservers();
+ 
+-  if (use_external_popup_menus_) {
++#if defined(VENETIUM_SYMBIAN)
++  // (vs_select.cc.)
++  const bool external = true;
++#else
++  const bool external = use_external_popup_menus_;
++#endif
++  if (external) {
+     return MakeGarbageCollected<ExternalPopupMenu>(frame, select);
+   }
+ 

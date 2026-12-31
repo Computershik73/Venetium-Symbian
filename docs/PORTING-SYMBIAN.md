@@ -165,6 +165,14 @@ menu; "About Venetium" has a line to look for one at once. Nothing is fetched un
   one site: Chromium's four fifths of a disk would be all of a phone's C:.
 - `tests/files.sh` tries all of it under qemu.
 
+### A page's lists
+
+Blink draws the list of a `<select>` in a window of its own, which did not come up here. So it
+goes the way of Android and iOS: `ChromeClientImpl::OpenPopupMenu` always takes `ExternalPopupMenu`,
+and `RenderFrameHostImpl::ShowPopupMenu` hands the options to `shell/vs_select.cc`, which has
+`Browser::ShowChoices` (`vs_menu.cc`) show them in the browser's own look. `tests/select.sh`.
+Still missing: the window of `<input type=color>` and the suggestions of a `<datalist>`.
+
 A file that grows is a trap here: Symbian fills it with whatever the disk held, so
 `vsk_port_pwrite` writes zeros up to the place that is asked for. Two threads did that at
 once in the file Blink puts its pictures' data away to (`DiskDataAllocator`), and one wrote

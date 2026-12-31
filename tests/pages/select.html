@@ -1,0 +1,11 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Lists to choose from</title>
+<style>body{margin:10px;font:15px sans-serif}select,input{font-size:16px;margin:6px 0;display:block;height:34px;max-width:100%}</style>
+<select id=a><option>By rating ★</option><option>By name</option><option>Newest first</option><option disabled>By size (not now)</option></select>
+<select id=b><option value="">All platforms</option></select>
+<select id=c multiple size=3 style="height:auto"><option>one</option><option>two</option><option selected>three</option><option>four</option></select>
+<input id=d type=date value="2026-12-31"><input id=e type=color value="#ff8800"><input id=f list=l placeholder="N8, N95"><datalist id=l><option>N8<option>N95<option>E7</datalist>
+<p id=p>-</p>
+<script>
+let g=document.createElement('optgroup');g.label='S60';for(let i=1;i<=30;i++){const o=document.createElement('option');o.value='v'+i;o.textContent='Platform '+i+(i%7?'':' with a name so long that it has no room on one line of a phone');g.append(o);if(i==15){b.append(g);g=document.createElement('optgroup');g.label='Symbian^3'}}b.append(g);
+for(const s of [a,b,c,d,e,f])for(const n of ['input','change'])s.addEventListener(n,()=>{console.log('PAGE '+s.id+' '+n+' '+s.value);p.textContent=s.id+' = '+s.value});
+</script>

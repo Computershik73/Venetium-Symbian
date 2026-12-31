@@ -886,3 +886,16 @@ index 776af076..a4c7622d 100644
    listener->FileSelectionCanceled();
  }
  
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index 6e91a0ae..4731a8a7 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -650,6 +650,8 @@ static_library("content_shell_lib") {
+           "//venetium_symbian/shell/vs_menu.cc",
+           "//venetium_symbian/shell/vs_new_tab_page.cc",
+           "//venetium_symbian/shell/vs_platform_delegate.cc",
++          "//venetium_symbian/shell/vs_select.cc",
++          "//venetium_symbian/shell/vs_select.h",
+           "//venetium_symbian/shell/vs_settings.cc",
+           "//venetium_symbian/shell/vs_sheet.cc",
+           "//venetium_symbian/shell/vs_sheet.h",

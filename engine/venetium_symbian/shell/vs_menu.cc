@@ -349,6 +349,151 @@ class ContextMenu : public CardOverlay {
   const std::u16string title_;
 };
 
+// ---- a page's list ------------------------------------------------------------------------------------------------
+
+// Its rows are as high as a finger is wide, and are scrolled where there are many.
+class ChoiceList : public CardOverlay {
+ public:
+  using Chosen = std::function<void(std::optional<std::vector<int>>)>;
+  ChoiceList(const gfx::Rect& at, std::vector<Browser::Choice> choices, bool several, Chosen chosen)
+      : choices_(std::move(choices)), several_(several), chosen_(std::move(chosen)) {
+    const gfx::Size size = Root::Get().size();
+    SetFrame(gfx::Rect(size));
+    const int margin = P(kMargin + kShadow), side = P(kSide), mark = P(kCheck + 8);
+    int width = std::max(P(kLeastWidth), std::min(at.width(), P(kMostWidth)));
+    for (const Browser::Choice& choice : choices_) {
+      width = std::max(width, TextWidth(choice.title, kRowFont) + 2 * side + mark + Inset(choice));
+    }
+    width = std::min({width, P(kMostWidth), size.width() - 2 * margin});
+    card_ = Make<Card>();
+    table_ = card_->inside()->Make<Table>();
+    std::vector<Row> rows;
+    int all = 0, first = -1;
+    for (size_t i = 0; i < choices_.size(); ++i) {
+      const Browser::Choice& choice = choices_[i];
+      const int room = width - 2 * side - mark;
+      Row row;
+      row.height = choice.line ? P(9) : choice.heading ? P(30) : TextWidth(choice.title, kRowFont) > room - Inset(choice)
+                       ? std::max(P(kRowHeight) + 1, TextHeight(choice.title, {15}, room - Inset(choice)) + P(18))
+                       : P(kRowHeight);
+      row.draw = [this, i](Painter& painter, const gfx::Rect& box, bool pressed) { DrawRow(painter, box, i, pressed); };
+      if (!choice.heading && !choice.line && choice.enabled) {
+        row.tap = [this, i] { Tap(i); };
+      }
+      if (choice.chosen && first < 0) {
+        first = all;
+      }
+      all += row.height;
+      rows.push_back(std::move(row));
+    }
+    const int foot = several_ ? P(kRowHeight) : 0;
+    const int room = size.height() - Root::Get().keyboard() - 2 * margin;
+    // (The rows keep off the round corners: scrolled, they would take those along.)
+    const int edge = P(kRadius);
+    const int height = std::min(all, room - foot - 2 * edge);
+    // Below what it belongs to, or as near to that as there is room.
+    const int left = std::clamp(at.x(), margin, std::max(margin, size.width() - margin - width));
+    const int top = std::clamp(at.bottom() + P(2), margin, std::max(margin, margin + room - height - foot - 2 * edge));
+    card_->Place(gfx::Rect(left, top, width, height + foot + 2 * edge));
+    table_->SetFrame(gfx::Rect(0, edge, width, height));
+    table_->SetRows(std::move(rows));
+    table_->LayoutNow();
+    if (first > 0) {
+      table_->ScrollTo(std::clamp(first - (height - P(kRowHeight)) / 2, 0, std::max(0, all - height)));
+    }
+    if (several_) {
+      MenuRow* done = card_->inside()->Make<MenuRow>(L("Done"), false, -1);
+      done->SetFrame(gfx::Rect(0, edge + height, width, foot));
+      done->on_tap = [this] { Finish(); };
+    }
+  }
+  ~ChoiceList() override {
+    if (chosen_) {
+      std::exchange(chosen_, {})(std::nullopt);
+    }
+  }
+  bool Press(const std::u16string& words) override {
+    for (size_t i = 0; i < choices_.size(); ++i) {
+      if (choices_[i].title == words && !choices_[i].heading && choices_[i].enabled) {
+        Tap(i);
+        return true;
+      }
+    }
+    if (several_ && words == L("Done")) {
+      Finish();
+      return true;
+    }
+    return false;
+  }
+  int ContextMenuNumber() const override { return number_; }
+
+ private:
+  // (What is under a heading.)
+  static int Inset(const Browser::Choice& choice) { return choice.within ? P(12) : 0; }
+  void DrawRow(Painter& painter, const gfx::Rect& box, size_t i, bool pressed) {
+    const Palette& c = Colors();
+    const Browser::Choice& choice = choices_[i];
+    const int side = P(kSide);
+    if (choice.line) {
+      painter.Fill(gfx::Rect(box.x(), box.CenterPoint().y(), box.width(), 1), c.menu_edge);
+      return;
+    }
+    if (pressed) {
+      painter.Fill(box, c.highlight);
+    }
+    if (i) {
+      painter.Fill(gfx::Rect(box.x(), box.y(), box.width(), 1), c.menu_edge);
+    }
+    if (choice.heading) {
+      painter.Text(choice.title, {13, true}, c.secondary_text, gfx::Rect(box.x() + side, box.y(), box.width() - 2 * side, box.height()));
+      return;
+    }
+    const SkColor color = choice.enabled ? c.text : c.disabled_icon;
+    const int from = side + Inset(choice);
+    gfx::Rect words(box.x() + from, box.y(), box.width() - from - side - P(kCheck + 8), box.height());
+    if (box.height() > P(kRowHeight)) {
+      const int high = std::min(TextHeight(choice.title, {15}, words.width()), box.height());
+      words.Inset(gfx::Insets::VH((box.height() - high) / 2, 0));
+      painter.Lines(choice.title, {15}, color, words);
+    } else {
+      painter.Text(choice.title, kRowFont, color, words);
+    }
+    if (choice.chosen) {
+      DrawIcon(painter, Icon::kCheck, kCheck, choice.enabled ? c.accent : c.disabled_icon,
+               gfx::Rect(box.right() - side - P(kCheck), box.y(), P(kCheck), box.height()));
+    }
+  }
+  void Tap(size_t i) {
+    if (several_) {
+      choices_[i].chosen = !choices_[i].chosen;
+      table_->Reload();
+      return;
+    }
+    for (Browser::Choice& choice : choices_) {
+      choice.chosen = false;
+    }
+    choices_[i].chosen = true;
+    Finish();
+  }
+  void Finish() {
+    std::vector<int> which;
+    for (size_t i = 0; i < choices_.size(); ++i) {
+      if (choices_[i].chosen) {
+        which.push_back(static_cast<int>(i));
+      }
+    }
+    Chosen chosen = std::exchange(chosen_, {});
+    Close();
+    chosen(std::move(which));
+  }
+
+  std::vector<Browser::Choice> choices_;
+  const bool several_;
+  Chosen chosen_;
+  raw_ptr<Table> table_ = nullptr;
+  const int number_ = ++g_last_number;
+};
+
 // ---- a question --------------------------------------------------------------------------------------------------
 
 // As UIAlertView: a title, words, a line to type into if there is one, and the
@@ -542,6 +687,13 @@ int Browser::ShowContextMenu(const gfx::Point& at, const std::u16string& title,
   }
   HideContextMenu();  // (One at a time.)
   AddOverlay(std::make_unique<ContextMenu>(at, title, std::move(commands)));
+  return g_last_number;
+}
+
+int Browser::ShowChoices(const gfx::Rect& at, std::vector<Choice> choices, bool several,
+                         std::function<void(std::optional<std::vector<int>>)> chosen) {
+  HideContextMenu();
+  AddOverlay(std::make_unique<ChoiceList>(at, std::move(choices), several, std::move(chosen)));
   return g_last_number;
 }
 
