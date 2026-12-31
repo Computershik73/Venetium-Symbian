@@ -37,6 +37,19 @@ static unsigned* g_ui_pixels;
 static int g_width = 360, g_height = 640, g_scale = 120;   // the screen's
 static char g_edit[4096];        // what the phone's editor would have in it
 static bool g_editing;
+static int g_anchor, g_caret;    // UTF-16 units, as the engine has them
+static char g_board[4096];       // the clipboard
+
+// The byte in g_edit where so many units are before it; and how many it has.
+static int Byte(int units) { int i = 0; for (; g_edit[i] && units > 0; units--) { const int f = (g_edit[i] & 0xf8) == 0xf0; i++; while ((g_edit[i] & 0xc0) == 0x80) i++; units -= f; } return i; }
+static int Units(const char* s) { int n = 0; for (; *s; s++) n += (*s & 0xc0) != 0x80 ? ((*s & 0xf8) == 0xf0 ? 2 : 1) : 0; return n; }
+static void Insert(const char* more) {
+  static char all[4096];
+  const int from = g_anchor < g_caret ? g_anchor : g_caret, to = g_anchor < g_caret ? g_caret : g_anchor;
+  snprintf(all, sizeof all, "%.*s%s%s", Byte(from), g_edit, more, g_edit + Byte(to));
+  strcpy(g_edit, all);
+  g_anchor = g_caret = from + Units(more);
+}
 static volatile bool g_seen;     // something of the page in front
 static volatile int g_frames, g_event = -1, g_loading = 1, g_lock;
 static volatile long long g_drawn;
@@ -162,8 +175,11 @@ static void Script(void*) {
     else if (IS("noinstaller")) g_no_installer = true;
     else if (IS("ui")) Do(VS_DO_UI, 0, 0, 0, 0, rest);
     else if (IS("back")) Do(VS_DO_BACK);
-    else if (IS("type")) { if (!g_editing) SAY("? nothing is edited\n"); strncat(g_edit, rest, sizeof g_edit - strlen(g_edit) - 1); Do(VS_DO_EDITED, 0, 0, 0, 0, g_edit); }
-    else if (IS("clear")) { g_edit[0] = 0; Do(VS_DO_EDITED); }
+    else if (IS("type")) { if (!g_editing) SAY("? nothing is edited\n"); Insert(rest); Do(VS_DO_EDITED, g_anchor, g_caret, 0, 0, g_edit); }
+    else if (IS("erase")) { if (g_anchor == g_caret && g_caret) g_anchor--; Insert(""); Do(VS_DO_EDITED, g_anchor, g_caret, 0, 0, g_edit); }
+    else if (IS("arrow")) { g_caret += a; if (g_caret < 0) g_caret = 0; if (g_caret > Units(g_edit)) g_caret = Units(g_edit); g_anchor = g_caret; Do(VS_DO_EDIT_CHOSEN, g_anchor, g_caret); }
+    else if (IS("clear")) { g_edit[0] = 0; g_anchor = g_caret = 0; Do(VS_DO_EDITED); }
+    else if (IS("edited")) SAY("edited: \"%.300s\" %d %d\n", g_edit, g_anchor, g_caret);
     else if (IS("enter")) Do(VS_DO_EDIT_ENTER);
     else if (IS("keyboard")) Do(VS_DO_KEYBOARD, a);
     else if (IS("script")) Do(VS_DO_SCRIPT, 0, 0, 0, 0, rest);
@@ -229,12 +245,14 @@ extern "C" long vsrun_app_call(long n, long a, long b, long c, long d, long e, l
       const VsEdit* edit = (const VsEdit*)a;
       g_editing = edit != NULL;
       if (!edit) { SAY("edit: ends\n"); g_edit[0] = 0; return 0; }
-      if (edit->flags & VS_EDIT_BEGIN) { int n = edit->length < (int)sizeof g_edit - 1 ? edit->length : (int)sizeof g_edit - 1; memcpy(g_edit, edit->text, n); g_edit[n] = 0; }
+      if (edit->flags & VS_EDIT_BEGIN) { int n = edit->length < (int)sizeof g_edit - 1 ? edit->length : (int)sizeof g_edit - 1; memcpy(g_edit, edit->text, n); g_edit[n] = 0; g_caret = Units(g_edit); g_anchor = edit->flags & VS_EDIT_ALL ? 0 : g_caret; }
       SAY("edit: %d,%d %dx%d font %d flags %d \"%.200s\"\n", edit->x, edit->y, edit->width, edit->height, edit->font, edit->flags, g_edit);
       return 0;
     }
-    case VS_APP_edit_more: { size_t n = strlen(g_edit); if (n + b < sizeof g_edit) { memcpy(g_edit + n, (const char*)a, b); g_edit[n + b] = 0; } Do(VS_DO_EDITED, 0, 0, 0, 0, g_edit); return 0; }
-    case VS_APP_copy: SAY("copied: \"%.*s\"\n", (int)(b > 300 ? 300 : b), (const char*)a); return 0;
+    case VS_APP_edit_more: { char more[1024]; snprintf(more, sizeof more, "%.*s", (int)b, (const char*)a); Insert(more); Do(VS_DO_EDITED, g_anchor, g_caret, 0, 0, g_edit); return 0; }
+    case VS_APP_edit_choose: g_anchor = a; g_caret = b; SAY("chosen: %ld to %ld%s\n", a, b, c ? ", with the keyboard" : ""); return 0;
+    case VS_APP_edit_paste: Insert(g_board); Do(VS_DO_EDITED, g_anchor, g_caret, 0, 0, g_edit); return 0;
+    case VS_APP_copy: snprintf(g_board, sizeof g_board, "%.*s", (int)b, (const char*)a); SAY("copied: \"%.300s\"\n", g_board); return 0;
     // Sound: into a file of samples, as fast as it would be heard. (VSRUN_SOUND: its name.)
     case VS_APP_sound_open: {
       static int last;

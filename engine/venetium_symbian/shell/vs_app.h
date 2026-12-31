@@ -41,10 +41,10 @@ extern "C" {
 /* (const VsUi*) -> 1, or 0 where the last one is not shown yet: then nothing was
  * taken. Until it is, the picture must not be drawn into. (NULL: is it?) */
 #define VS_APP_ui (VS_SYS_APP + 7)
-/* (const VsEdit*): the phone's editor opens over a field, or changes; NULL: it
+/* (const VsEdit*): the phone's editor opens for a field, unseen, or changes; NULL: it
  * closes. */
 #define VS_APP_edit (VS_SYS_APP + 8)
-/* (text, length): as if typed into it. */
+/* (text, length): as if typed into it; "" takes away what is chosen. */
 #define VS_APP_edit_more (VS_SYS_APP + 9)
 /* (text, length): to the phone's clipboard. */
 #define VS_APP_copy (VS_SYS_APP + 10)
@@ -88,6 +88,12 @@ extern "C" {
 /* (number), from any thread. */
 #define VS_APP_film_wake (VS_SYS_APP + 23)
 #define VS_APP_film_close (VS_SYS_APP + 25)
+
+/* (anchor, caret, 1: the keyboard is to come again): what is chosen in the editor, in
+ * UTF-16 units. */
+#define VS_APP_edit_choose (VS_SYS_APP + 26)
+/* (): what the phone's clipboard has comes in its place. */
+#define VS_APP_edit_paste (VS_SYS_APP + 27)
 
 typedef struct VsFilm {
   int width, height;
@@ -250,12 +256,13 @@ typedef enum VsCommandKind {
   VS_DO_SCRIPT,     /* text: runs in the page (for trying things) */
   VS_DO_QUIT,
   VS_DO_MEMORY,     /* the log is told who holds the engine's memory */
-  VS_DO_EDITED,     /* text: all that is in the editor now */
+  VS_DO_EDITED,     /* text: all that is in the editor now; a: the anchor, b: the caret */
   VS_DO_EDIT_ENTER, /* its Enter */
   VS_DO_EDIT_END,   /* its keyboard was put away */
   VS_DO_KEYBOARD,   /* a: how much of the screen's foot the keyboard has */
   VS_DO_BACK,       /* the phone's own Back */
   VS_DO_UI,         /* text: something of the interface by its name (for trying things) */
+  VS_DO_EDIT_CHOSEN, /* a: the anchor, b: the caret, moved by keys */
 } VsCommandKind;
 
 #define VS_COMMAND_TEXT 2048

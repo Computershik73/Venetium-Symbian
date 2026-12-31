@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Không thể tải bản cập nhật";
 "Couldn’t look for updates" = "Không thể tìm bản cập nhật";
 "Couldn’t open the installer" = "Không thể mở trình cài đặt";
+"Cut" = "Cắt";
 "Delete" = "Xóa";
 "Delete from it what you do not need, then try again." = "Hãy xóa những thứ bạn không cần rồi thử lại.";
 "Delete the file" = "Xóa tệp";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Đã mở trong thẻ mới";
 "Page zoom" = "Thu phóng trang";
 "Pages load slower the next time" = "Trang sẽ tải chậm hơn vào lần tới";
+"Paste" = "Dán";
 "Pop-up blocked" = "Đã chặn cửa sổ bật lên";
 "Ported to Symbian by Computershik" = "Chuyển sang Symbian bởi Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Port, build và gỡ lỗi trên thiết bị. Bạn ở ngoài khối SNG và muốn giúp đỡ? Hãy nhắn tin cho kênh Telegram.";
@@ -140,6 +142,8 @@
 "Save picture" = "Lưu hình ảnh";
 "Search engine" = "Công cụ tìm kiếm";
 "Search or type web address" = "Tìm kiếm hoặc nhập địa chỉ web";
+"Select" = "Chọn";
+"Select all" = "Chọn tất cả";
 "Settings" = "Cài đặt";
 "Share" = "Chia sẻ";
 "Signs you out of most sites" = "Đăng xuất bạn khỏi hầu hết các trang web";

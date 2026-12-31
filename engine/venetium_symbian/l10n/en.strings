@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Couldn’t download the update";
 "Couldn’t look for updates" = "Couldn’t look for updates";
 "Couldn’t open the installer" = "Couldn’t open the installer";
+"Cut" = "Cut";
 "Delete" = "Delete";
 "Delete from it what you do not need, then try again." = "Delete from it what you do not need, then try again.";
 "Delete the file" = "Delete the file";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Opened in a new tab";
 "Page zoom" = "Page zoom";
 "Pages load slower the next time" = "Pages load slower the next time";
+"Paste" = "Paste";
 "Pop-up blocked" = "Pop-up blocked";
 "Ported to Symbian by Computershik" = "Ported to Symbian by Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel.";
@@ -140,6 +142,8 @@
 "Save picture" = "Save picture";
 "Search engine" = "Search engine";
 "Search or type web address" = "Search or type web address";
+"Select" = "Select";
+"Select all" = "Select all";
 "Settings" = "Settings";
 "Share" = "Share";
 "Signs you out of most sites" = "Signs you out of most sites";

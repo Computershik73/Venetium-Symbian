@@ -33,6 +33,10 @@
 #include "venetium_symbian/shell/vs_app.h"
 
 
+namespace gfx {
+class FontList;
+class RenderText;
+}  // namespace gfx
 
 namespace venetium {
 
@@ -62,6 +66,7 @@ constexpr SkColor Rgb(int rgb) {
   return 0xff000000u | static_cast<SkColor>(rgb);
 }
 
+const gfx::FontList& FontListOf(Font font);
 int TextWidth(const std::u16string& text, Font font);
 // |font|, or so much smaller (not below |least|) that |text| has room.
 Font Fitting(const std::u16string& text, Font font, int width, float least);
@@ -339,8 +344,7 @@ class Table : public Scroller {
   raw_ptr<Rows> view_;
 };
 
-// A line of text to be typed: by the phone's own editor, which lies over it
-// for as long.
+// A line of text to be typed, by the phone's own editor, which is not seen (vs_field.cc).
 class Field : public View {
  public:
   Field(Font font, SkColor color, SkColor ground);
@@ -364,17 +368,57 @@ class Field : public View {
   void Layout() override;
   void Draw(Painter& painter) override;
   bool TouchDown(const gfx::Point& at) override;
+  void TouchMoved(const gfx::Point& at) override;
   void TouchUp(const gfx::Point& at) override;
+  void TouchCancelled() override;
+  bool LongPress(const gfx::Point& at) override;
 
-  // From the program (Root).
-  void Edited(const std::u16string& text);
+  // From the program (Root): the text, and what of it is chosen, up to the caret.
+  void Edited(const std::u16string& text, int anchor, int caret);
+  void ChosenByKeys(int anchor, int caret);
   void Entered();
   void Ended();
+  // A finger comes, anywhere in the window.
+  void TouchBegins(const gfx::Point& at);
 
  private:
+  // What a finger moves: the caret, an end of what is chosen, the text itself.
+  enum class Grip { kNone, kCaret, kEnd, kText };
   void Tell(bool begin, bool select_all);
+  void Leave();
+  void SetChosen(int anchor, int caret);
+  void TellChosen();
+  void Blink();
+  gfx::RenderText& Shaped();
+  gfx::Rect PlaceOf(int index);
+  int IndexAt(const gfx::Point& at);
+  void ShowPlace(int index);
+  void SetScroll(int scroll);
+  void DragTo();
+  void ChooseWord(int index);
+  void ShowMenu();
+  void HideMenu();
+  void Cut();
+  void Copy();
+  void Paste();
+  void ChooseHere();
+  void ChooseAll();
+
   Font font_;
   SkColor color_, ground_;
+  int anchor_ = 0, caret_ = 0;
+  int scroll_ = 0, whole_ = 0;
+  bool caret_seen_ = true;
+  base::RepeatingTimer blink_timer_, edge_timer_;
+  std::unique_ptr<gfx::RenderText> shaped_;
+  std::u16string shaped_text_;
+  int shaped_width_ = 0;
+  Grip grip_ = Grip::kNone;
+  bool moved_ = false, had_menu_ = false;
+  gfx::Point began_, last_, tapped_at_;
+  gfx::Vector2d hold_;
+  base::TimeTicks tapped_;
+  raw_ptr<View> menu_ = nullptr;
 };
 
 class Root {

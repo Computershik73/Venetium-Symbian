@@ -141,6 +141,8 @@ long CVsBridge::Call(long n, long a, long b, long c, long d, long e, long f)
         case VS_APP_ui: return self->Interface((const VsUi*)a);
         case VS_APP_edit: self->Edit((const ::VsEdit*)a); return 0;
         case VS_APP_edit_more: self->Tell(ENewsEditMore, 0, (const char*)a, b, 0, 0); return 0;
+        case VS_APP_edit_choose: self->Tell(ENewsEditChoose, c, "", 0, a, b); return 0;
+        case VS_APP_edit_paste: self->Tell(ENewsEditPaste, 0, "", 0, 0, 0); return 0;
         case VS_APP_copy: self->Tell(ENewsCopy, 0, (const char*)a, Min((TInt)b, 200000), 0, 0); return 0;
         case VS_APP_page_gone: self->iLock.Wait(); self->iPageGone = ETrue; self->Wake(); self->iLock.Signal(); return 0;
         case VS_APP_drives: return Drives((VsDrive*)a, b);
@@ -302,7 +304,9 @@ void CVsBridge::RunL()
         switch (news->iWhat)
             {
             case ENewsEdit: iObserver.VsEdit(*news->iEdit); break;
-            case ENewsEditMore: if (news->iText) iObserver.VsEditMore(*news->iText); break;
+            case ENewsEditMore: iObserver.VsEditMore(news->iText ? (const TDesC&)*news->iText : KNullDesC()); break;
+            case ENewsEditChoose: iObserver.VsEditChoose(news->iA, news->iB, news->iTab); break;
+            case ENewsEditPaste: iObserver.VsEditPaste(); break;
             case ENewsCopy: if (news->iText) iObserver.VsCopy(*news->iText); break;
             case ENewsExit: iObserver.VsExit(); break;
             default: iObserver.VsNews(*news); break;
@@ -388,11 +392,11 @@ void CVsBridge::Do(TInt aKind, TInt a, TInt b, TInt c, TInt d)
     Put(command);
     }
 
-void CVsBridge::DoText(TInt aKind, const TDesC& aText, TInt a)
+void CVsBridge::DoText(TInt aKind, const TDesC& aText, TInt a, TInt b)
     {
     VsCommand* command = new VsCommand;
     if (!command) return;
-    command->kind = aKind; command->a = a; command->b = command->c = command->d = 0;
+    command->kind = aKind; command->a = a; command->b = b; command->c = command->d = 0;
     command->time_ms = User::NTickCount();
     TPtr8 to((TUint8*)command->text, VS_COMMAND_TEXT);
     CnvUtfConverter::ConvertFromUnicodeToUtf8(to, aText);

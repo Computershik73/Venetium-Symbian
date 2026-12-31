@@ -49,6 +49,8 @@ private:
     void VsInterface(const VsUi& aUi) { if (iView) iView->Interface(aUi); }
     void VsEdit(const TVsEdit& aEdit);
     void VsEditMore(const TDesC& aText) { TRAP_IGNORE(iView->EditMoreL(aText)); }
+    void VsEditChoose(TInt aAnchor, TInt aCaret, TBool aKeyboard) { TRAP_IGNORE(iView->EditChooseL(aAnchor, aCaret, aKeyboard)); }
+    void VsEditPaste() { TRAPD(r, iView->EditPasteL()); if (r != KErrNone) vsk_logf("editor: nothing to paste: %d\n", r); }
     void VsCopy(const TDesC& aText);
     void VsPageGone() { if (iView) iView->PageGone(); }
     void VsExit() { iEngineDone = ETrue; Exit(); }

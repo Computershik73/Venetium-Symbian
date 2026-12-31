@@ -165,6 +165,16 @@ menu; "About Venetium" has a line to look for one at once. Nothing is fetched un
   one site: Chromium's four fifths of a disk would be all of a phone's C:.
 - `tests/files.sh` tries all of it under qemu.
 
+### Text that one types
+
+The phone's own editor (`CEikEdwin`, `app/venetium/view.cpp`) has the text, for its keyboards, but
+its window is one pixel: with the keyboard open Belle showed neither its caret nor what was chosen,
+and touches did not come to it. `shell/vs_field.cc` draws the text, the caret and what is chosen, takes
+the fingers (a tap puts the caret, a drag moves it or an end, a long or double touch takes a word) and
+has the menu to cut, copy and paste. Both tell each other: `VS_DO_EDITED` and `VS_DO_EDIT_CHOSEN`,
+`VS_APP_edit_choose`, `VS_APP_edit_paste`. What is changed in the middle of a page's field goes there
+as that part alone. `tests/field.sh`.
+
 ### A page's lists
 
 Blink draws the list of a `<select>` in a window of its own, which did not come up here. So it

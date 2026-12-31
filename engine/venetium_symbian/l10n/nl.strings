@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Kan de update niet downloaden";
 "Couldn’t look for updates" = "Kan niet naar updates zoeken";
 "Couldn’t open the installer" = "Kan het installatieprogramma niet openen";
+"Cut" = "Knippen";
 "Delete" = "Verwijderen";
 "Delete from it what you do not need, then try again." = "Verwijder er wat je niet nodig hebt en probeer het opnieuw.";
 "Delete the file" = "Bestand verwijderen";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Geopend in een nieuw tabblad";
 "Page zoom" = "Paginazoom";
 "Pages load slower the next time" = "Pagina's laden de volgende keer langzamer";
+"Paste" = "Plakken";
 "Pop-up blocked" = "Pop-up geblokkeerd";
 "Ported to Symbian by Computershik" = "Geport naar Symbian door Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Porten, bouwen en debuggen op het apparaat. Woon je buiten het GOS en wil je helpen? Stuur een bericht naar het Telegram-kanaal.";
@@ -140,6 +142,8 @@
 "Save picture" = "Afbeelding opslaan";
 "Search engine" = "Zoekmachine";
 "Search or type web address" = "Zoek of typ een webadres";
+"Select" = "Selecteren";
+"Select all" = "Alles selecteren";
 "Settings" = "Instellingen";
 "Share" = "Delen";
 "Signs you out of most sites" = "Logt je uit op de meeste sites";

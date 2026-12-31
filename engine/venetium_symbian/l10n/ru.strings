@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Не удалось скачать обновление";
 "Couldn’t look for updates" = "Не удалось проверить обновления";
 "Couldn’t open the installer" = "Не удалось открыть установщик";
+"Cut" = "Вырезать";
 "Delete" = "Удалить";
 "Delete from it what you do not need, then try again." = "Удалите с него ненужное и повторите попытку.";
 "Delete the file" = "Удалить файл";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Открыто в новой вкладке";
 "Page zoom" = "Масштаб страниц";
 "Pages load slower the next time" = "В следующий раз страницы загрузятся медленнее";
+"Paste" = "Вставить";
 "Pop-up blocked" = "Всплывающее окно заблокировано";
 "Ported to Symbian by Computershik" = "Портировал на Symbian Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Портирование, сборка и отладка на устройстве. Вы не в СНГ и хотите помочь? Напишите в Telegram-канал.";
@@ -140,6 +142,8 @@
 "Save picture" = "Сохранить картинку";
 "Search engine" = "Поисковая система";
 "Search or type web address" = "Введите запрос или адрес";
+"Select" = "Выбрать";
+"Select all" = "Выбрать всё";
 "Settings" = "Настройки";
 "Share" = "Поделиться";
 "Signs you out of most sites" = "Вы выйдете из аккаунтов на большинстве сайтов";

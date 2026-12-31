@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Actualizarea nu a putut fi descărcată";
 "Couldn’t look for updates" = "Nu s-au putut căuta actualizări";
 "Couldn’t open the installer" = "Programul de instalare nu a putut fi deschis";
+"Cut" = "Decupează";
 "Delete" = "Șterge";
 "Delete from it what you do not need, then try again." = "Ștergeți de pe el ce nu vă trebuie, apoi încercați din nou.";
 "Delete the file" = "Șterge fișierul";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Deschis într-o filă nouă";
 "Page zoom" = "Zoom pagină";
 "Pages load slower the next time" = "Paginile se încarcă mai lent data viitoare";
+"Paste" = "Lipește";
 "Pop-up blocked" = "Fereastră pop-up blocată";
 "Ported to Symbian by Computershik" = "Portat pe Symbian de Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Portare, compilare și depanare pe dispozitiv. Ești în afara CSI și vrei să ajuți? Trimite un mesaj pe canalul Telegram.";
@@ -140,6 +142,8 @@
 "Save picture" = "Salvează imaginea";
 "Search engine" = "Motor de căutare";
 "Search or type web address" = "Caută sau introdu adresa web";
+"Select" = "Selectează";
+"Select all" = "Selectează tot";
 "Settings" = "Setări";
 "Share" = "Distribuie";
 "Signs you out of most sites" = "Te deconectează de pe majoritatea site-urilor";

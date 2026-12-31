@@ -265,6 +265,7 @@ class Window : public ui::InputMethodObserver, public venetium::PageHost, public
     if (should_show && input_type_ != ui::TEXT_INPUT_TYPE_PASSWORD) {
       if (client) {
         page_text_ = wide;
+        page_at_end_ = true;
         // (What is typed comes to the end of what is there, as in the bar.)
         client->SetEditableSelectionRange(gfx::Range(wide.size()));
         venetium::Browser::Get().CaretMoved(client->GetCaretBounds());
@@ -310,6 +311,7 @@ class Window : public ui::InputMethodObserver, public venetium::PageHost, public
   int input_type_ = 0;
   int input_mode_ = 0;
   std::u16string page_text_;  // the field's, as the bar has it
+  bool page_at_end_ = true;   // its caret
 };
 
 // As if by a keyboard where that is so: a page may look at each letter.
@@ -321,7 +323,29 @@ void Window::TypeInPage(const std::u16string& text) {
   GiveFocus();
   const std::u16string before = std::exchange(page_text_, text);
   constexpr auto kAfter = ui::TextInputClient::InsertTextCursorBehavior::kMoveCursorAfterText;
-  if (text.starts_with(before)) {
+  if (!page_at_end_ || !(text.starts_with(before) || before.starts_with(text))) {
+    // (Only what has changed, wherever that is.)
+    const size_t shorter = std::min(text.size(), before.size());
+    size_t same = 0, end = 0;
+    while (same < shorter && text[same] == before[same]) {
+      ++same;
+    }
+    while (end < shorter - same && text[text.size() - 1 - end] == before[before.size() - 1 - end]) {
+      ++end;
+    }
+    const std::u16string fresh = text.substr(same, text.size() - end - same);
+    const gfx::Range old(same, before.size() - end);
+    if (old.is_empty() && fresh.empty()) {
+      return;
+    }
+    client->SetEditableSelectionRange(old);
+    if (fresh.empty()) {
+      PressKey(ui::VKEY_BACK);
+    } else {
+      client->InsertText(fresh, kAfter);
+    }
+    page_at_end_ = end == 0;
+  } else if (text.starts_with(before)) {
     if (text.size() > before.size()) {
       client->InsertText(text.substr(before.size()), kAfter);
     }
@@ -552,7 +576,12 @@ void Window::Do(const VsCommand& command) {
       break;
     case VS_DO_EDITED:
       if (root.field()) {
-        root.field()->Edited(wide);
+        root.field()->Edited(wide, command.a, command.b);
+      }
+      break;
+    case VS_DO_EDIT_CHOSEN:
+      if (root.field()) {
+        root.field()->ChosenByKeys(command.a, command.b);
       }
       break;
     case VS_DO_EDIT_ENTER:

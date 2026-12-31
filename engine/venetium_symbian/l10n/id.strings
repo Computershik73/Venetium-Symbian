@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Tidak dapat mendownload pembaruan";
 "Couldn’t look for updates" = "Tidak dapat mencari pembaruan";
 "Couldn’t open the installer" = "Tidak dapat membuka penginstal";
+"Cut" = "Potong";
 "Delete" = "Hapus";
 "Delete from it what you do not need, then try again." = "Hapus yang tidak Anda perlukan, lalu coba lagi.";
 "Delete the file" = "Hapus file";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Dibuka di tab baru";
 "Page zoom" = "Zoom halaman";
 "Pages load slower the next time" = "Halaman dimuat lebih lambat saat dibuka lagi";
+"Paste" = "Tempel";
 "Pop-up blocked" = "Pop-up diblokir";
 "Ported to Symbian by Computershik" = "Di-port ke Symbian oleh Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Porting, build, dan debugging di perangkat. Berada di luar CIS dan ingin membantu? Kirim pesan ke channel Telegram.";
@@ -140,6 +142,8 @@
 "Save picture" = "Simpan gambar";
 "Search engine" = "Mesin telusur";
 "Search or type web address" = "Telusuri atau ketik alamat web";
+"Select" = "Pilih";
+"Select all" = "Pilih semua";
 "Settings" = "Setelan";
 "Share" = "Bagikan";
 "Signs you out of most sites" = "Membuat Anda logout dari sebagian besar situs";

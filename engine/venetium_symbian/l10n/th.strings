@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "ดาวน์โหลดการอัปเดตไม่ได้";
 "Couldn’t look for updates" = "ค้นหาการอัปเดตไม่ได้";
 "Couldn’t open the installer" = "เปิดตัวติดตั้งไม่ได้";
+"Cut" = "ตัด";
 "Delete" = "ลบ";
 "Delete from it what you do not need, then try again." = "ลบสิ่งที่ไม่ต้องการออก แล้วลองอีกครั้ง";
 "Delete the file" = "ลบไฟล์";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "เปิดในแท็บใหม่แล้ว";
 "Page zoom" = "ซูมหน้าเว็บ";
 "Pages load slower the next time" = "หน้าเว็บจะโหลดช้าลงในครั้งถัดไป";
+"Paste" = "วาง";
 "Pop-up blocked" = "บล็อกป๊อปอัปแล้ว";
 "Ported to Symbian by Computershik" = "พอร์ตมายัง Symbian โดย Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "พอร์ต บิลด์ และดีบักบนอุปกรณ์ อยู่นอกเครือรัฐเอกราช (CIS) และอยากช่วยใช่ไหม ส่งข้อความมาที่ช่อง Telegram ได้เลย";
@@ -140,6 +142,8 @@
 "Save picture" = "บันทึกรูปภาพ";
 "Search engine" = "เครื่องมือค้นหา";
 "Search or type web address" = "ค้นหาหรือพิมพ์ที่อยู่เว็บ";
+"Select" = "เลือก";
+"Select all" = "เลือกทั้งหมด";
 "Settings" = "การตั้งค่า";
 "Share" = "แชร์";
 "Signs you out of most sites" = "ออกจากระบบเว็บไซต์ส่วนใหญ่";

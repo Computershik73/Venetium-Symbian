@@ -36,6 +36,8 @@ public:
     virtual void VsInterface(const VsUi& aUi) = 0;   // its pixels are the engine's: only until this returns
     virtual void VsEdit(const TVsEdit& aEdit) = 0;
     virtual void VsEditMore(const TDesC& aText) = 0;
+    virtual void VsEditChoose(TInt aAnchor, TInt aCaret, TBool aKeyboard) = 0;
+    virtual void VsEditPaste() = 0;
     virtual void VsCopy(const TDesC& aText) = 0;
     virtual void VsExit() = 0;
     virtual void VsPageGone() = 0;
@@ -56,7 +58,7 @@ public:
     TInt Start(const TDesC& aHome, const char* const* aArguments, TInt aCount);
 
     void Do(TInt aKind, TInt a = 0, TInt b = 0, TInt c = 0, TInt d = 0);
-    void DoText(TInt aKind, const TDesC& aText, TInt a = 0);
+    void DoText(TInt aKind, const TDesC& aText, TInt a = 0, TInt b = 0);
     // The page's picture, to be drawn between these two.
     CFbsBitmap* LockPicture();
     void UnlockPicture();
@@ -100,7 +102,7 @@ private:
     TBool iUiNew;
     TBool iPageGone;
     // What the engine asks for is done in the order it asks: as news of these kinds.
-    enum { ENewsEdit = 1000, ENewsEditMore, ENewsCopy, ENewsExit };
+    enum { ENewsEdit = 1000, ENewsEditMore, ENewsEditChoose, ENewsEditPaste, ENewsCopy, ENewsExit };
     TVsNews* iFirstNews;
     TVsNews** iLastNews;
     volatile TInt iEventFd;

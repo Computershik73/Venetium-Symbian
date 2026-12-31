@@ -58,7 +58,9 @@ std::u16string& EraseWord() {
   return *word;
 }
 
-const gfx::FontList& Fonts(Font font) {
+}  // namespace
+
+const gfx::FontList& FontListOf(Font font) {
   // (A handful of sizes in all.)
   static base::NoDestructor<std::vector<std::pair<int, std::unique_ptr<gfx::FontList>>>> known;
   const int size = std::max(6, P(font.size));
@@ -72,6 +74,8 @@ const gfx::FontList& Fonts(Font font) {
                                                            font.bold ? gfx::Font::Weight::BOLD : gfx::Font::Weight::NORMAL));
   return *known->back().second;
 }
+
+namespace {
 
 // Text once shaped: what is drawn again and again is, on a phone, far dearer to
 // shape than to draw.
@@ -92,7 +96,7 @@ gfx::RenderText& Shape(const std::u16string& text, Font font, int width, int kin
     }
   }
   std::unique_ptr<gfx::RenderText> render = gfx::RenderText::CreateRenderText();
-  render->SetFontList(Fonts(font));
+  render->SetFontList(FontListOf(font));
   render->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   render->SetCursorEnabled(false);
   // (An address may be of a million letters.)
@@ -879,138 +883,6 @@ gfx::Rect Table::RowFrame(int row) const {
   return row >= 0 && row < row_count() ? gfx::Rect(0, tops_[row], width(), rows_[row].height) : gfx::Rect();
 }
 
-// ---- text that is typed ---------------------------------------------------------------------------------------------------
-
-Field::Field(Font font, SkColor color, SkColor ground) : font_(font), color_(color), ground_(ground) {}
-
-Field::~Field() {
-  if (editing()) {
-    Root::Get().SetField(nullptr);
-    vs_syscall(VS_APP_edit, 0, 0, 0, 0, 0, 0);
-  }
-}
-
-bool Field::editing() const {
-  return Root::Get().field() == this;
-}
-
-void Field::SetColors(SkColor color, SkColor ground) {
-  color_ = color;
-  ground_ = ground;
-  Redraw();
-  if (editing()) {
-    Tell(false, false);
-  }
-}
-
-void Field::Tell(bool begin, bool select_all) {
-  const gfx::Point origin = OriginInWindow();
-  const std::string utf8 = base::UTF16ToUTF8(text);
-  VsEdit edit = {};
-  edit.x = origin.x();
-  edit.y = origin.y();
-  edit.width = width();
-  edit.height = height();
-  edit.font = P(font_.size);
-  edit.color = color_ & 0xffffff;
-  edit.ground = ground_ & 0xffffff;
-  edit.flags = (begin ? VS_EDIT_BEGIN : 0) | (select_all ? VS_EDIT_ALL : 0) | (address ? VS_EDIT_ADDRESS : 0) |
-               (secret ? VS_EDIT_SECRET : 0) | (lines ? VS_EDIT_LINES : 0) | (font_.bold ? VS_EDIT_BOLD : 0);
-  edit.length = static_cast<int>(utf8.size());
-  edit.text = utf8.c_str();
-  vs_syscall(VS_APP_edit, reinterpret_cast<long>(&edit), 0, 0, 0, 0, 0);
-}
-
-void Field::Begin(bool select_all) {
-  Field* before = Root::Get().field();
-  if (before && before != this) {
-    before->Ended();
-  }
-  Root::Get().SetField(this);
-  Tell(true, select_all);
-  Redraw();
-}
-
-void Field::End() {
-  if (editing()) {
-    Root::Get().SetField(nullptr);
-    vs_syscall(VS_APP_edit, 0, 0, 0, 0, 0, 0);
-    Redraw();
-  }
-}
-
-void Field::TypeMore(const std::u16string& more) {
-  const std::string utf8 = base::UTF16ToUTF8(more);
-  if (editing()) {
-    vs_syscall(VS_APP_edit_more, reinterpret_cast<long>(utf8.c_str()), utf8.size(), 0, 0, 0, 0);
-  }
-}
-
-void Field::SetText(const std::u16string& new_text) {
-  text = new_text;
-  Redraw();
-  if (editing()) {
-    Tell(true, false);
-  }
-}
-
-void Field::Layout() {
-  if (editing()) {
-    Tell(false, false);
-  }
-}
-
-void Field::Draw(Painter& painter) {
-  if (text.empty()) {
-    painter.Text(placeholder, font_, placeholder_color, bounds());
-  } else if (lines) {
-    painter.Lines(text, font_, color_, bounds());
-  } else if (secret) {
-    painter.Text(std::u16string(text.size(), 0x2022), font_, color_, bounds());
-  } else {
-    painter.Text(text, font_, color_, bounds(), Align::kLeft, Elide::kFade);
-  }
-}
-
-bool Field::TouchDown(const gfx::Point& at) {
-  return true;
-}
-
-void Field::TouchUp(const gfx::Point& at) {
-  if (!editing() && bounds().Contains(at)) {
-    Begin(false);
-  }
-}
-
-void Field::Edited(const std::u16string& new_text) {
-  if (new_text != text) {
-    text = new_text;
-    Redraw();
-    if (on_change) {
-      on_change();
-    }
-  }
-}
-
-void Field::Entered() {
-  if (on_enter) {
-    on_enter();
-  } else {
-    End();
-  }
-}
-
-void Field::Ended() {
-  if (editing()) {
-    Root::Get().SetField(nullptr);
-    vs_syscall(VS_APP_edit, 0, 0, 0, 0, 0, 0);
-    Redraw();
-    if (on_end) {
-      on_end();
-    }
-  }
-}
-
 // ---- the window ----------------------------------------------------------------------------------------------------------------
 
 // static
@@ -1332,6 +1204,9 @@ void Root::PressNow() {
 bool Root::Touch(int phase, const gfx::Point& at) {
   if (phase == 0) {
     CancelTouch();
+    if (field_) {
+      field_->TouchBegins(at);
+    }
     if (on_touch) {
       on_touch(at);
     }

@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "无法下载更新";
 "Couldn’t look for updates" = "无法检查更新";
 "Couldn’t open the installer" = "无法打开安装程序";
+"Cut" = "剪切";
 "Delete" = "删除";
 "Delete from it what you do not need, then try again." = "请删除其中不需要的内容,然后重试。";
 "Delete the file" = "删除文件";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "已在新标签页中打开";
 "Page zoom" = "网页缩放";
 "Pages load slower the next time" = "下次加载网页时速度会变慢";
+"Paste" = "粘贴";
 "Pop-up blocked" = "已拦截弹出式窗口";
 "Ported to Symbian by Computershik" = "由 Computershik 移植到 Symbian";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "移植、构建以及在设备上调试。您身在独联体以外并愿意提供帮助？欢迎在 Telegram 频道中留言。";
@@ -140,6 +142,8 @@
 "Save picture" = "保存图片";
 "Search engine" = "搜索引擎";
 "Search or type web address" = "搜索或输入网址";
+"Select" = "选择";
+"Select all" = "全选";
 "Settings" = "设置";
 "Share" = "分享";
 "Signs you out of most sites" = "将从大多数网站退出登录";

@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Güncelleme indirilemedi";
 "Couldn’t look for updates" = "Güncellemeler aranamadı";
 "Couldn’t open the installer" = "Yükleyici açılamadı";
+"Cut" = "Kes";
 "Delete" = "Sil";
 "Delete from it what you do not need, then try again." = "İhtiyacınız olmayanları silip yeniden deneyin.";
 "Delete the file" = "Dosyayı sil";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Yeni sekmede açıldı";
 "Page zoom" = "Sayfa yakınlaştırma";
 "Pages load slower the next time" = "Sayfalar bir dahaki sefere daha yavaş yüklenir";
+"Paste" = "Yapıştır";
 "Pop-up blocked" = "Pop-up engellendi";
 "Ported to Symbian by Computershik" = "Symbian'a uyarlayan: Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Uyarlama, derleme ve cihaz üzerinde hata ayıklama. BDT dışındasınız ve yardım etmek mi istiyorsunuz? Telegram kanalına mesaj gönderin.";
@@ -140,6 +142,8 @@
 "Save picture" = "Resmi kaydet";
 "Search engine" = "Arama motoru";
 "Search or type web address" = "Arama yapın veya web adresi yazın";
+"Select" = "Seç";
+"Select all" = "Tümünü seç";
 "Settings" = "Ayarlar";
 "Share" = "Paylaş";
 "Signs you out of most sites" = "Çoğu sitedeki oturumunuzu kapatır";

@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Aktualizaci se nepodařilo stáhnout";
 "Couldn’t look for updates" = "Aktualizace se nepodařilo zkontrolovat";
 "Couldn’t open the installer" = "Instalátor se nepodařilo otevřít";
+"Cut" = "Vyjmout";
 "Delete" = "Smazat";
 "Delete from it what you do not need, then try again." = "Smažte z něj, co nepotřebujete, a zkuste to znovu.";
 "Delete the file" = "Smazat soubor";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Otevřeno v nové kartě";
 "Page zoom" = "Přiblížení stránky";
 "Pages load slower the next time" = "Stránky se příště načtou pomaleji";
+"Paste" = "Vložit";
 "Pop-up blocked" = "Vyskakovací okno zablokováno";
 "Ported to Symbian by Computershik" = "Na Symbian portoval Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Portování, sestavování a ladění na zařízení. Jste mimo SNS a chcete pomoci? Pošlete zprávu do kanálu Telegram.";
@@ -140,6 +142,8 @@
 "Save picture" = "Uložit obrázek";
 "Search engine" = "Vyhledávač";
 "Search or type web address" = "Vyhledejte nebo zadejte adresu";
+"Select" = "Vybrat";
+"Select all" = "Vybrat vše";
 "Settings" = "Nastavení";
 "Share" = "Sdílet";
 "Signs you out of most sites" = "Odhlásí vás z většiny webů";

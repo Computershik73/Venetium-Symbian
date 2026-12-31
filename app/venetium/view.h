@@ -1,8 +1,8 @@
 // Copyright 2026 The Venetium-symbian Authors. GPL-3.0 (see LICENSE).
 //
 // All of the screen: the page's picture and the interface's over it, which the
-// engine draws both (vs_app.h). And the phone's own editor of text, in a window
-// over the field that the interface has there.
+// engine draws both (vs_app.h). And the phone's own editor of text, for its
+// keyboards: what is seen of the text the engine draws too.
 #ifndef VENETIUM_VIEW_H_
 #define VENETIUM_VIEW_H_
 
@@ -29,6 +29,8 @@ public:
     void Interface(const VsUi& aUi);
     void EditL(const TVsEdit& aEdit);
     void EditMoreL(const TDesC& aText);
+    void EditChooseL(TInt aAnchor, TInt aCaret, TBool aKeyboard);
+    void EditPasteL();
     // What the browser itself shows, without what other programs lay over it: as
     // CVsChip::Read(). Without a chip: none.
     TBool ReadL(TDes8& aTo);

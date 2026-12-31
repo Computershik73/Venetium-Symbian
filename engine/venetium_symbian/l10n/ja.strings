@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "アップデートをダウンロードできませんでした";
 "Couldn’t look for updates" = "アップデートを確認できませんでした";
 "Couldn’t open the installer" = "インストーラを開けませんでした";
+"Cut" = "カット";
 "Delete" = "削除";
 "Delete from it what you do not need, then try again." = "不要なものを削除してから、もう一度お試しください。";
 "Delete the file" = "ファイルを削除";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "新しいタブで開きました";
 "Page zoom" = "ページのズーム";
 "Pages load slower the next time" = "次回のページ読み込みが遅くなります";
+"Paste" = "ペースト";
 "Pop-up blocked" = "ポップアップをブロックしました";
 "Ported to Symbian by Computershik" = "Computershik による Symbian 移植";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "移植、ビルド、実機でのデバッグ。CIS 諸国の外から協力していただける方は、Telegram チャンネルにメッセージをお送りください。";
@@ -140,6 +142,8 @@
 "Save picture" = "画像を保存";
 "Search engine" = "検索エンジン";
 "Search or type web address" = "検索または URL を入力";
+"Select" = "選択";
+"Select all" = "すべて選択";
 "Settings" = "設定";
 "Share" = "共有";
 "Signs you out of most sites" = "ほとんどのサイトからログアウトします";

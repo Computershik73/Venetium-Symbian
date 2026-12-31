@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "بارگیری به‌روزرسانی ممکن نشد";
 "Couldn’t look for updates" = "جستجوی به‌روزرسانی ممکن نشد";
 "Couldn’t open the installer" = "نصب‌کننده باز نشد";
+"Cut" = "برش";
 "Delete" = "حذف";
 "Delete from it what you do not need, then try again." = "آنچه لازم ندارید را از آن حذف کنید و دوباره امتحان کنید.";
 "Delete the file" = "حذف فایل";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "در برگه جدید باز شد";
 "Page zoom" = "بزرگ‌نمایی صفحه";
 "Pages load slower the next time" = "دفعه بعد صفحه‌ها کندتر بار می‌شوند";
+"Paste" = "جای‌گذاری";
 "Pop-up blocked" = "پنجره بازشو مسدود شد";
 "Ported to Symbian by Computershik" = "پورت به Symbian توسط Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "پورت کردن، ساخت و اشکال‌زدایی روی دستگاه. خارج از کشورهای همسود هستید و می‌خواهید کمک کنید؟ به کانال Telegram پیام دهید.";
@@ -140,6 +142,8 @@
 "Save picture" = "ذخیرهٔ تصویر";
 "Search engine" = "موتور جستجو";
 "Search or type web address" = "جستجو یا تایپ نشانی وب";
+"Select" = "انتخاب";
+"Select all" = "انتخاب همه";
 "Settings" = "تنظیمات";
 "Share" = "هم‌رسانی";
 "Signs you out of most sites" = "از سیستم بیشتر سایت‌ها خارج می‌شوید";

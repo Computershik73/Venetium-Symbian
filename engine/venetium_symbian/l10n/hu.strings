@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Nem sikerült letölteni a frissítést";
 "Couldn’t look for updates" = "Nem sikerült frissítéseket keresni";
 "Couldn’t open the installer" = "Nem sikerült megnyitni a telepítőt";
+"Cut" = "Kivágás";
 "Delete" = "Törlés";
 "Delete from it what you do not need, then try again." = "Töröljön róla, amire nincs szüksége, majd próbálja újra.";
 "Delete the file" = "Fájl törlése";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Megnyitva új lapon";
 "Page zoom" = "Oldalnagyítás";
 "Pages load slower the next time" = "Az oldalak legközelebb lassabban töltődnek be";
+"Paste" = "Beillesztés";
 "Pop-up blocked" = "Előugró ablak letiltva";
 "Ported to Symbian by Computershik" = "Symbian-re portolta: Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Portolás, fordítás és hibakeresés a készüléken. A FÁK-on kívül él, és segítene? Írjon a Telegram-csatornára.";
@@ -140,6 +142,8 @@
 "Save picture" = "Kép mentése";
 "Search engine" = "Keresőmotor";
 "Search or type web address" = "Keressen vagy írjon be webcímet";
+"Select" = "Kijelölés";
+"Select all" = "Összes kijelölése";
 "Settings" = "Beállítások";
 "Share" = "Megosztás";
 "Signs you out of most sites" = "A legtöbb webhelyről kijelentkeztet";

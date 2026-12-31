@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Δεν ήταν δυνατή η λήψη της ενημέρωσης";
 "Couldn’t look for updates" = "Δεν ήταν δυνατή η αναζήτηση ενημερώσεων";
 "Couldn’t open the installer" = "Δεν ήταν δυνατό το άνοιγμα του προγράμματος εγκατάστασης";
+"Cut" = "Αποκοπή";
 "Delete" = "Διαγραφή";
 "Delete from it what you do not need, then try again." = "Διαγράψτε από αυτόν ό,τι δεν χρειάζεστε και δοκιμάστε ξανά.";
 "Delete the file" = "Διαγραφή αρχείου";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Άνοιξε σε νέα καρτέλα";
 "Page zoom" = "Ζουμ σελίδας";
 "Pages load slower the next time" = "Οι σελίδες θα φορτώνουν πιο αργά την επόμενη φορά";
+"Paste" = "Επικόλληση";
 "Pop-up blocked" = "Το αναδυόμενο παράθυρο αποκλείστηκε";
 "Ported to Symbian by Computershik" = "Μεταφορά στο Symbian: Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Μεταφορά, μεταγλώττιση και αποσφαλμάτωση στην ίδια τη συσκευή. Βρίσκεστε εκτός ΚΑΚ και θέλετε να βοηθήσετε; Στείλτε μήνυμα στο κανάλι Telegram.";
@@ -140,6 +142,8 @@
 "Save picture" = "Αποθήκευση εικόνας";
 "Search engine" = "Μηχανή αναζήτησης";
 "Search or type web address" = "Αναζήτηση ή εισαγωγή διεύθυνσης";
+"Select" = "Επιλογή";
+"Select all" = "Επιλογή όλων";
 "Settings" = "Ρυθμίσεις";
 "Share" = "Κοινοποίηση";
 "Signs you out of most sites" = "Αποσυνδέεστε από τους περισσότερους ιστοτόπους";

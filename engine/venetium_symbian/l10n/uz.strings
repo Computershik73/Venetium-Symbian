@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Yangilanishni yuklab bo‘lmadi";
 "Couldn’t look for updates" = "Yangilanishlarni tekshirib bo‘lmadi";
 "Couldn’t open the installer" = "O‘rnatuvchini ochib bo‘lmadi";
+"Cut" = "Kesish";
 "Delete" = "O‘chirish";
 "Delete from it what you do not need, then try again." = "Undan keraksiz narsalarni o‘chirib, qayta urinib ko‘ring.";
 "Delete the file" = "Faylni o‘chirish";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Yangi varaqda ochildi";
 "Page zoom" = "Sahifa masshtabi";
 "Pages load slower the next time" = "Sahifalar keyingi safar sekinroq yuklanadi";
+"Paste" = "Joylash";
 "Pop-up blocked" = "Qalqib chiquvchi oyna bloklandi";
 "Ported to Symbian by Computershik" = "Symbian versiyasini Computershik yaratgan";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Moslashtirish, yig‘ish va qurilmada nosozliklarni tuzatish. MDHdan tashqaridasiz va yordam bermoqchimisiz? Telegram kanaliga yozing.";
@@ -140,6 +142,8 @@
 "Save picture" = "Rasmni saqlash";
 "Search engine" = "Qidiruv tizimi";
 "Search or type web address" = "Qidiring yoki veb-manzil kiriting";
+"Select" = "Tanlash";
+"Select all" = "Hammasini tanlash";
 "Settings" = "Sozlamalar";
 "Share" = "Ulashish";
 "Signs you out of most sites" = "Ko‘pchilik saytlardan chiqasiz";

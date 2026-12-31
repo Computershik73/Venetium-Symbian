@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Жаңартуды жүктеу мүмкін болмады";
 "Couldn’t look for updates" = "Жаңартуларды тексеру мүмкін болмады";
 "Couldn’t open the installer" = "Орнатқышты ашу мүмкін болмады";
+"Cut" = "Қиып алу";
 "Delete" = "Жою";
 "Delete from it what you do not need, then try again." = "Одан қажет емес нәрселерді жойып, әрекетті қайталаңыз.";
 "Delete the file" = "Файлды жою";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Жаңа қойындыда ашылды";
 "Page zoom" = "Бет масштабы";
 "Pages load slower the next time" = "Беттер келесі жолы баяу жүктеледі";
+"Paste" = "Қою";
 "Pop-up blocked" = "Қалқымалы терезе бөгелді";
 "Ported to Symbian by Computershik" = "Symbian нұсқасын жасаған — Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Порттау, құрастыру және құрылғыда жөндеу. ТМД елдерінен тыс жердесіз және көмектескіңіз келе ме? Telegram арнасына жазыңыз.";
@@ -140,6 +142,8 @@
 "Save picture" = "Суретті сақтау";
 "Search engine" = "Іздеу жүйесі";
 "Search or type web address" = "Іздеңіз немесе веб-мекенжай енгізіңіз";
+"Select" = "Таңдау";
+"Select all" = "Барлығын таңдау";
 "Settings" = "Параметрлер";
 "Share" = "Бөлісу";
 "Signs you out of most sites" = "Көптеген сайттардан шығасыз";

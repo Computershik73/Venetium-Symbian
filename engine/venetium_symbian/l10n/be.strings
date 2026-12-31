@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Не ўдалося спампаваць абнаўленне";
 "Couldn’t look for updates" = "Не ўдалося праверыць абнаўленні";
 "Couldn’t open the installer" = "Не ўдалося адкрыць усталёўшчык";
+"Cut" = "Выразаць";
 "Delete" = "Выдаліць";
 "Delete from it what you do not need, then try again." = "Выдаліце з яго непатрэбнае і паўтарыце спробу.";
 "Delete the file" = "Выдаліць файл";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "Адкрыта ў новай укладцы";
 "Page zoom" = "Маштаб старонкі";
 "Pages load slower the next time" = "Наступным разам старонкі загрузяцца даўжэй";
+"Paste" = "Уставіць";
 "Pop-up blocked" = "Усплывальнае акно заблакавана";
 "Ported to Symbian by Computershik" = "На Symbian партаваў Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Партаванне, зборка і адладка на прыладзе. Вы па-за СНД і хочаце дапамагчы? Напішыце ў канал Telegram.";
@@ -140,6 +142,8 @@
 "Save picture" = "Захаваць малюнак";
 "Search engine" = "Пошукавая сістэма";
 "Search or type web address" = "Шукайце або ўвядзіце вэб-адрас";
+"Select" = "Выбраць";
+"Select all" = "Выбраць усё";
 "Settings" = "Налады";
 "Share" = "Абагуліць";
 "Signs you out of most sites" = "Вы выйдзеце з большасці сайтаў";

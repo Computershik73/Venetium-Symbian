@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "無法下載更新";
 "Couldn’t look for updates" = "無法檢查更新";
 "Couldn’t open the installer" = "無法開啟安裝程式";
+"Cut" = "剪下";
 "Delete" = "刪除";
 "Delete from it what you do not need, then try again." = "請刪除其中不需要的內容,然後再試一次。";
 "Delete the file" = "刪除檔案";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "已在新分頁中開啟";
 "Page zoom" = "頁面縮放";
 "Pages load slower the next time" = "下次載入網頁時速度會變慢";
+"Paste" = "貼上";
 "Pop-up blocked" = "已封鎖彈出式視窗";
 "Ported to Symbian by Computershik" = "由 Computershik 移植到 Symbian";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "移植、建置及在裝置上偵錯。身在獨立國協以外的地區並想提供協助嗎？歡迎在 Telegram 頻道留言。";
@@ -140,6 +142,8 @@
 "Save picture" = "儲存圖片";
 "Search engine" = "搜尋引擎";
 "Search or type web address" = "搜尋或輸入網址";
+"Select" = "選取";
+"Select all" = "全選";
 "Settings" = "設定";
 "Share" = "分享";
 "Signs you out of most sites" = "會將你從大多數網站登出";

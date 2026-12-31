@@ -8,6 +8,7 @@
 #include <aknedstsobs.h>
 #include <aknenv.h>
 #include <aknutils.h>
+#include <baclipb.h>
 #include <avkon.hrh>
 #include <txtglobl.h>
 #include <coemain.h>
@@ -31,8 +32,9 @@ TRgb Rgb(TUint aColor) { return TRgb((aColor >> 16) & 255, (aColor >> 8) & 255, 
 
 // ---- the phone's editor -----------------------------------------------------------------------------------
 
-// In a window of its own over the view's, as large as the field. The engine is told
-// of each change.
+// For the phone's keyboards: it has the text, and what of it is chosen. All that is seen
+// and touched is the engine's (vs_field.cc), so its window is one pixel of the field.
+// Both tell each other of each change.
 class CVsEditor : public CCoeControl, public MEikEdwinObserver
     {
 public:
@@ -42,6 +44,8 @@ public:
     void PlaceL(const TVsEdit& aEdit);
     void SetTextL(const TDesC& aText, TBool aAll);
     void MoreL(const TDesC& aText);
+    void ChooseL(TInt aAnchor, TInt aCaret, TBool aKeyboard);
+    void PasteL();
     void OpenKeyboard();
     TKeyResponse OfferKeyEventL(const TKeyEvent& aEvent, TEventCode aType);
 private:
@@ -50,9 +54,12 @@ private:
     void Draw(const TRect& aRect) const;
     void FocusChanged(TDrawNow aDrawNow);
     TCoeInputCapabilities InputCapabilities() const { return iEdwin->InputCapabilities(); }
-    void HandlePointerEventL(const TPointerEvent& aEvent);
+    void HandlePointerEventL(const TPointerEvent&) {}
     void HandleEdwinEventL(CEikEdwin* aEdwin, TEdwinEvent aEvent);
     void Tell();
+    void TellChosen();
+    CAknEdwinState* State();
+    static TInt Look(TAny* aThis) { ((CVsEditor*)aThis)->TellChosen(); return ETrue; }
     CVsBridge& iBridge;
     CEikEdwin* iEdwin;
     TRgb iGround;
@@ -60,6 +67,8 @@ private:
     TBool iSetting;
     CFont* iFont;
     CPeriodic* iLater;
+    CPeriodic* iLook;
+    TCursorSelection iTold;
     TInt iTries;
     static TInt Open(TAny* aThis);
     };
@@ -67,6 +76,7 @@ private:
 CVsEditor::~CVsEditor()
     {
     delete iLater;
+    delete iLook;
     delete iEdwin;
     if (iFont) iCoeEnv->ScreenDevice()->ReleaseFont(iFont);
     }
@@ -84,6 +94,8 @@ void CVsEditor::ConstructL(const TVsEdit& aEdit, CCoeControl& aParent)
     iEdwin->ConstructL(lines ? 0 : EEikEdwinNoLineOrParaBreaks, 0, 2000, lines ? 0 : 1);
     iEdwin->SetBorder(TGulBorder::ENone);
     iEdwin->SetAllowUndo(EFalse);
+    // (Belle's own buttons to copy and cut would come up beside the engine's.)
+    iEdwin->EnableCcpuSupportL(EFalse);
     TInt flags = EAknEditorFlagEnablePartialScreen;
     if (iFlags & VS_EDIT_ADDRESS)
         {
@@ -95,6 +107,9 @@ void CVsEditor::ConstructL(const TVsEdit& aEdit, CCoeControl& aParent)
     PlaceL(aEdit);
     iEdwin->AddEdwinObserverL(this);
     ActivateL();
+    // (Not all that moves its caret tells of it.)
+    iLook = CPeriodic::NewL(CActive::EPriorityLow);
+    iLook->Start(250000, 250000, TCallBack(Look, this));
     }
 
 void CVsEditor::PlaceL(const TVsEdit& aEdit)
@@ -151,7 +166,7 @@ void CVsEditor::PlaceL(const TVsEdit& aEdit)
     const TInt line = iFont->HeightInPixels() + 4;
     iEdwin->SetExtent(TPoint(0, lines ? 0 : (high - line) / 2), TSize(wide, lines ? high : line));
     vsk_logf("editor: a line of %d in %d, font %d high (%d twips)\n", line, high, iFont->HeightInPixels(), iFont->FontSpecInTwips().iHeight);
-    SetRect(aEdit.iRect);
+    SetRect(TRect(aEdit.iRect.iTl, TSize(1, 1)));
     if (IsActivated()) DrawDeferred();
     }
 
@@ -160,8 +175,40 @@ void CVsEditor::SetTextL(const TDesC& aText, TBool aAll)
     iSetting = ETrue;
     TRAPD(r, iEdwin->SetTextL(&aText); iEdwin->HandleTextChangedL(); if (aAll) iEdwin->SelectAllL(); else iEdwin->SetCursorPosL(aText.Length(), EFalse));
     iSetting = EFalse;
+    iTold = iEdwin->Selection();
     User::LeaveIfError(r);
-    DrawDeferred();
+    }
+
+void CVsEditor::ChooseL(TInt aAnchor, TInt aCaret, TBool aKeyboard)
+    {
+    const TInt most = iEdwin->TextLength();
+    iSetting = ETrue;
+    TRAPD(r, iEdwin->SetSelectionL(Max(0, Min(aCaret, most)), Max(0, Min(aAnchor, most))));
+    iSetting = EFalse;
+    iTold = iEdwin->Selection();
+    User::LeaveIfError(r);
+    CAknEdwinState* state = State();
+    if (state) TRAP_IGNORE(state->ReportAknEdStateEventL(MAknEdStateObserver::EAknCursorPositionChanged));
+    if (aKeyboard) Open(this);
+    }
+
+void CVsEditor::PasteL()
+    {
+    CClipboard* board = CClipboard::NewForReadingLC(iCoeEnv->FsSession());
+    CPlainText* text = CPlainText::NewL();
+    CleanupStack::PushL(text);
+    text->PasteFromStoreL(board->Store(), board->StreamDictionary(), 0);
+    const TInt length = Min(text->DocumentLength(), 2000);
+    HBufC* more = HBufC::NewLC(length);
+    TPtr to = more->Des();
+    text->Extract(to, 0, length);
+    if (!(iFlags & VS_EDIT_LINES))
+        {
+        for (TInt i = 0; i < to.Length(); i++) if (to[i] == CEditableText::EParagraphDelimiter || to[i] == CEditableText::ELineBreak || to[i] < 32) to[i] = ' ';
+        to.Trim();
+        }
+    if (to.Length()) MoreL(to);
+    CleanupStack::PopAndDestroy(3, board);
     }
 
 void CVsEditor::MoreL(const TDesC& aText)
@@ -183,17 +230,21 @@ void CVsEditor::OpenKeyboard()
     if (iLater) iLater->Start(150000, 500000, TCallBack(Open, this));
     }
 
+CAknEdwinState* CVsEditor::State()
+    {
+    MCoeFepAwareTextEditor* editor = iEdwin->InputCapabilities().FepAwareTextEditor();
+    MCoeFepAwareTextEditor_Extension1* more = editor ? editor->Extension1() : NULL;
+    return more ? static_cast<CAknEdwinState*>(more->State(KNullUid)) : NULL;
+    }
+
 TInt CVsEditor::Open(TAny* aThis)
     {
     CVsEditor* self = (CVsEditor*)aThis;
-    CEikEdwin* iEdwin = self->iEdwin;
-    MCoeFepAwareTextEditor* editor = iEdwin->InputCapabilities().FepAwareTextEditor();
-    MCoeFepAwareTextEditor_Extension1* more = editor ? editor->Extension1() : NULL;
-    CAknEdwinState* state = more ? static_cast<CAknEdwinState*>(more->State(KNullUid)) : NULL;
+    CAknEdwinState* state = self->State();
     TInt r = KErrNotFound;
     if (state) TRAP(r, state->ReportAknEdStateEventL(MAknEdStateObserver::EAknActivatePenInputRequest));
     vsk_logf("editor: the keyboard is asked for: %d\n", r);
-    self->iLater->Cancel();
+    if (self->iLater) self->iLater->Cancel();
     return EFalse;
     }
 
@@ -208,11 +259,19 @@ void CVsEditor::Draw(const TRect& aRect) const
 
 void CVsEditor::FocusChanged(TDrawNow aDrawNow) { iEdwin->SetFocus(IsFocused(), aDrawNow); }
 
-void CVsEditor::HandlePointerEventL(const TPointerEvent& aEvent) { CCoeControl::HandlePointerEventL(aEvent); }
-
 void CVsEditor::HandleEdwinEventL(CEikEdwin*, TEdwinEvent aEvent)
     {
-    if (aEvent == EEventTextUpdate && !iSetting) Tell();
+    if (iSetting) return;
+    if (aEvent == EEventTextUpdate) Tell();
+    else if (aEvent == EEventNavigation) TellChosen();
+    }
+
+void CVsEditor::TellChosen()
+    {
+    const TCursorSelection now = iEdwin->Selection();
+    if (now.iCursorPos == iTold.iCursorPos && now.iAnchorPos == iTold.iAnchorPos) return;
+    iTold = now;
+    iBridge.Do(VS_DO_EDIT_CHOSEN, now.iAnchorPos, now.iCursorPos);
     }
 
 void CVsEditor::Tell()
@@ -222,7 +281,8 @@ void CVsEditor::Tell()
     // (Its ends of lines are the paragraphs' and the lines' own.)
     TPtr p = text->Des();
     for (TInt i = 0; i < p.Length(); i++) if (p[i] == CEditableText::EParagraphDelimiter || p[i] == CEditableText::ELineBreak) p[i] = '\n';
-    iBridge.DoText(VS_DO_EDITED, *text);
+    iTold = iEdwin->Selection();
+    iBridge.DoText(VS_DO_EDITED, *text, iTold.iAnchorPos, iTold.iCursorPos);
     delete text;
     }
 
@@ -239,7 +299,9 @@ TKeyResponse CVsEditor::OfferKeyEventL(const TKeyEvent& aEvent, TEventCode aType
         iBridge.Do(VS_DO_EDIT_END);
         return EKeyWasConsumed;
         }
-    return iEdwin->OfferKeyEventL(aEvent, aType);
+    const TKeyResponse taken = iEdwin->OfferKeyEventL(aEvent, aType);
+    TellChosen();
+    return taken;
     }
 
 // ---- the view -----------------------------------------------------------------------------------------------------
@@ -493,6 +555,8 @@ void CVsView::EditL(const TVsEdit& aEdit)
     }
 
 void CVsView::EditMoreL(const TDesC& aText) { if (iEditor) iEditor->MoreL(aText); }
+void CVsView::EditChooseL(TInt aAnchor, TInt aCaret, TBool aKeyboard) { if (iEditor) iEditor->ChooseL(aAnchor, aCaret, aKeyboard); }
+void CVsView::EditPasteL() { if (iEditor) iEditor->PasteL(); }
 
 // ---- fingers ------------------------------------------------------------------------------------------------------------
 

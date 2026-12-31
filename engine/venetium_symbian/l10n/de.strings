@@ -60,6 +60,7 @@
 "Couldn’t download the update" = "Update konnte nicht heruntergeladen werden";
 "Couldn’t look for updates" = "Suche nach Updates fehlgeschlagen";
 "Couldn’t open the installer" = "Das Installationsprogramm ließ sich nicht öffnen";
+"Cut" = "Ausschneiden";
 "Delete" = "Löschen";
 "Delete from it what you do not need, then try again." = "Löschen Sie dort, was Sie nicht brauchen, und versuchen Sie es erneut.";
 "Delete the file" = "Datei löschen";
@@ -127,6 +128,7 @@
 "Opened in a new tab" = "In neuem Tab geöffnet";
 "Page zoom" = "Seitenzoom";
 "Pages load slower the next time" = "Seiten laden beim nächsten Mal langsamer";
+"Paste" = "Einsetzen";
 "Pop-up blocked" = "Pop-up blockiert";
 "Ported to Symbian by Computershik" = "Auf Symbian portiert von Computershik";
 "Porting, building and debugging on the device. Outside the CIS and would like to help? Send a message to the Telegram channel." = "Portierung, Kompilierung und Debugging auf dem Gerät. Du bist außerhalb der GUS und möchtest helfen? Schreib eine Nachricht an den Telegram-Kanal.";
@@ -140,6 +142,8 @@
 "Save picture" = "Bild speichern";
 "Search engine" = "Suchmaschine";
 "Search or type web address" = "Suchen oder Webadresse eingeben";
+"Select" = "Auswählen";
+"Select all" = "Alles auswählen";
 "Settings" = "Einstellungen";
 "Share" = "Teilen";
 "Signs you out of most sites" = "Meldet dich von den meisten Websites ab";

@@ -899,3 +899,15 @@ index 6e91a0ae..4731a8a7 100644
            "//venetium_symbian/shell/vs_settings.cc",
            "//venetium_symbian/shell/vs_sheet.cc",
            "//venetium_symbian/shell/vs_sheet.h",
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index 4731a8a7..304c9774 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -640,6 +640,7 @@ static_library("content_shell_lib") {
+           "//venetium_symbian/shell/vs_downloads.h",
+           "//venetium_symbian/shell/vs_error_page.cc",
+           "//venetium_symbian/shell/vs_error_page.h",
++          "//venetium_symbian/shell/vs_field.cc",
+           "//venetium_symbian/shell/vs_file_picker.cc",
+           "//venetium_symbian/shell/vs_identity.cc",
+           "//venetium_symbian/shell/vs_identity.h",
